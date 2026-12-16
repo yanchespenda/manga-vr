@@ -25,20 +25,24 @@ jobs:
             exit 1
           fi
 
-      # Without this every build gets a key of its own, and the headset refuses to update the app.
+      # An update has to be signed with the same key as the installed app. Pull requests have no access to the keys.
       - name: Install the signing key
+        if: github.event_name == 'push'
         env:
-          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          KEYSTORE: ${{ github.ref_type == 'tag' && secrets.RELEASE_KEYSTORE || secrets.DEBUG_KEYSTORE }}
         run: |
-          if [ -n "$SIGNING_KEYSTORE" ]; then
-            mkdir -p ~/.android
-            echo "$SIGNING_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
-          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            echo "::error::A release needs the secret SIGNING_KEYSTORE. See README.md."
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::The signing keys are missing. Run scripts/signing-secrets.sh, see README.md."
             exit 1
-          else
-            echo "::warning::No signing key, so this APK cannot update an installed app."
           fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            file=$RUNNER_TEMP/release.keystore
+            echo "RELEASE_KEYSTORE_FILE=$file" >> "$GITHUB_ENV"
+          else
+            mkdir -p ~/.android
+            file=~/.android/debug.keystore
+          fi
+          echo "$KEYSTORE" | base64 --decode > "$file"
 
       - uses: actions/setup-java@v6
         with:
@@ -47,6 +51,8 @@ jobs:
           cache: gradle
 
       - run: ./gradlew check :app:quest:assembleRelease
+        env:
+          RELEASE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.RELEASE_PASSWORD || '' }}
 
       - name: Name the APK
         run: |
@@ -59,19 +65,35 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-  release:
-    if: github.ref_type == 'tag'
+  # A tag becomes a release. Main has a single pre-release, which always holds its latest build.
+  publish:
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
+    concurrency: publish-${{ github.ref }}
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v8
         with:
           name: apk
           path: dist
 
-      - name: Publish the release
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.apk --repo "$GITHUB_REPOSITORY" --title "Manga VR $GITHUB_REF_NAME" --generate-notes
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          git log --format='- %s' ${previous:+"$previous.."}HEAD > notes.md
+
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gh release create "$GITHUB_REF_NAME" dist/*.apk --title "Manga VR $GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release delete dev --cleanup-tag --yes || true
+            gh release create dev dist/*.apk --prerelease --target "$GITHUB_SHA" \
+              --title "Development build" --notes-file notes.md
+          fi

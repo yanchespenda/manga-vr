@@ -2,6 +2,9 @@ plugins {
     id("mangavr.android-application")
 }
 
+/** Only set where releases are built. Everything else is signed with the debug key. */
+val releaseKeystore = providers.environmentVariable("RELEASE_KEYSTORE_FILE").orNull
+
 android {
     namespace = "app.mangavr.quest"
     defaultConfig {
@@ -11,10 +14,20 @@ android {
         // The Spatial SDK ships arm64 only.
         ndk { abiFilters += "arm64-v8a" }
     }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("RELEASE_PASSWORD").get()
+                keyAlias = "manga-vr"
+                keyPassword = storePassword
+            }
+        }
+    }
     buildTypes {
         release {
-            // Only for sideloading: Compose is much slower in a debug build, and one key lets either replace the other.
-            signingConfig = signingConfigs["debug"]
+            // Compose is much slower in a debug build, so a headset gets this one during development too.
+            signingConfig = signingConfigs[if (releaseKeystore != null) "release" else "debug"]
         }
     }
 }

@@ -69,7 +69,14 @@ a debug build.
 
 ## Releases
 
-GitHub Actions tests and builds every push to `main`, and keeps the APK with the run. A tag publishes a release:
+GitHub Actions tests and builds the app, and publishes the APK:
+
+| From | Signed with | Published as |
+|---|---|---|
+| A push to `main` | The debug key | The pre-release `dev`, replaced by every push |
+| A tag such as `v0.2.0` | The release key | A release of its own |
+
+To make a release:
 
 1. Raise `versionCode` and `versionName` in `app/quest/build.gradle.kts`, and push that to `main`.
 2. Tag it with the same version:
@@ -78,9 +85,14 @@ GitHub Actions tests and builds every push to `main`, and keeps the APK with the
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-Android only updates an app that is signed with the same key. The build signs with the Android debug key, which the
-workflow takes from the repository secret `SIGNING_KEYSTORE`: the keystore file in base64. Keep a copy of that file.
-Without it, the app has to be uninstalled before a new version fits.
+Android only updates an app that is signed with the same key, so going from a development build to a release, or back,
+means uninstalling the app first. That also removes its settings. Your library and progress are on the server.
+
+The keys are repository secrets. In a fork, set them once with the [GitHub CLI](https://cli.github.com):
+
+```bash
+scripts/signing-secrets.sh owner/repository
+```
 
 ## Credits
 
