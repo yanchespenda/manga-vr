@@ -57,7 +57,8 @@ Keep logic in `core` and `infra` so it can be unit tested without a headset.
 - User-facing strings in resources, English first.
 - No secrets, server addresses, or credentials in the repo. Use `local.properties` or
   environment variables (`SUWAYOMI_URL`, `SUWAYOMI_USER`, `SUWAYOMI_PASSWORD`) for integration tests.
-- Small, focused commits with a message that says what changed and why.
+- Small, focused commits with a message that says what changed and why. The subject starts with its kind:
+  `feat:`, `fix:`, `ref:` (refactoring), `docs:`, `test:`, `build:`, `ci:` or `chore:`.
 
 ## Ask first
 
