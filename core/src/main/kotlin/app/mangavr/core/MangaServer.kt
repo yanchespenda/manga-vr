@@ -9,6 +9,12 @@ interface MangaServer {
     /** Manga in [category], sorted by title. */
     suspend fun library(category: Category, offset: Int, limit: Int): LibraryPage
 
+    /** Manga in any category whose title contains [title], ignoring case, sorted by title. */
+    suspend fun search(title: String, offset: Int, limit: Int): LibraryPage
+
+    /** Manga in the library that were read last and still have unread chapters, the latest first. */
+    suspend fun recentlyRead(): List<MangaSummary>
+
     suspend fun manga(mangaId: Int): MangaDetails
 
     /** Chapters in reading order, first chapter first. */

@@ -33,7 +33,9 @@ class SuwayomiIntegrationTest {
 
         val manga = firstPage.items.first()
         assertEquals(manga.title, server.manga(manga.id).title)
+        assertTrue(server.search(manga.title.uppercase(), offset = 0, limit = 50).items.any { it.id == manga.id })
         assertTrue(server.chapters(manga.id).isNotEmpty())
+        assertTrue(server.recentlyRead().all { it.unreadCount > 0 })
         assertTrue(server.thumbnail(manga.thumbnailPath!!).isNotEmpty())
     }
 }

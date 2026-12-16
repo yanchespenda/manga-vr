@@ -22,6 +22,10 @@ import app.mangavr.infra.type.MangaStatus as ApiMangaStatus
 
 private const val UNAUTHORIZED = 401
 
+/** Enough chapters to find [RECENT_MANGA] different manga, even after reading a lot of one. */
+private const val RECENT_CHAPTERS = 200
+private const val RECENT_MANGA = 12
+
 internal class SuwayomiServer(
     private val address: String,
     private val api: ApolloClient,
@@ -36,18 +40,36 @@ internal class SuwayomiServer(
             .nodes
             .map { Category(it.id, it.name, it.isDefaultCategory) }
 
-    override suspend fun library(category: Category, offset: Int, limit: Int): LibraryPage {
-        val query = LibraryQuery(
-            categoryId = if (category.isDefault) Optional.absent() else Optional.present(category.id),
-            withoutCategory = if (category.isDefault) Optional.present(true) else Optional.absent(),
-            offset = offset,
-            limit = limit,
+    override suspend fun library(category: Category, offset: Int, limit: Int): LibraryPage =
+        libraryPage(
+            LibraryQuery(
+                categoryId = if (category.isDefault) Optional.absent() else Optional.present(category.id),
+                withoutCategory = if (category.isDefault) Optional.present(true) else Optional.absent(),
+                offset = offset,
+                limit = limit,
+            ),
         )
+
+    override suspend fun search(title: String, offset: Int, limit: Int): LibraryPage =
+        libraryPage(LibraryQuery(title = Optional.present(title), offset = offset, limit = limit))
+
+    private suspend fun libraryPage(query: LibraryQuery): LibraryPage {
         val mangas = api.query(query).fetch().mangas
         val items = mangas.nodes.map { MangaSummary(it.id, it.title, it.thumbnailUrl, it.unreadCount) }
 
         return LibraryPage(items, mangas.totalCount)
     }
+
+    override suspend fun recentlyRead(): List<MangaSummary> =
+        api.query(RecentlyReadQuery(RECENT_CHAPTERS))
+            .fetch()
+            .chapters
+            .nodes
+            .map { it.manga }
+            .distinctBy { it.id }
+            .filter { it.unreadCount > 0 }
+            .take(RECENT_MANGA)
+            .map { MangaSummary(it.id, it.title, it.thumbnailUrl, it.unreadCount) }
 
     override suspend fun manga(mangaId: Int): MangaDetails {
         val manga = api.query(MangaQuery(mangaId)).fetch().manga

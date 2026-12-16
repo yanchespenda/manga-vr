@@ -9,11 +9,12 @@ query Categories {
 }
 
 # The default category matches no categoryId; its manga are the ones without any category.
-query Library($categoryId: Int, $withoutCategory: Boolean, $offset: Int!, $limit: Int!) {
+query Library($categoryId: Int, $withoutCategory: Boolean, $title: String, $offset: Int!, $limit: Int!) {
   mangas(
     filter: {
       inLibrary: { equalTo: true }
       categoryId: { equalTo: $categoryId, isNull: $withoutCategory }
+      title: { includesInsensitive: $title }
     }
     order: [{ by: TITLE, byType: ASC }, { by: ID, byType: ASC }]
     offset: $offset
@@ -53,6 +54,24 @@ query Chapters($mangaId: Int!) {
       isRead
       lastPageRead
       pageCount
+    }
+  }
+}
+
+# Chapters, because the server cannot sort manga by when they were read.
+query RecentlyRead($limit: Int!) {
+  chapters(
+    filter: { inLibrary: { equalTo: true }, lastReadAt: { greaterThan: "0" } }
+    order: [{ by: LAST_READ_AT, byType: DESC }]
+    first: $limit
+  ) {
+    nodes {
+      manga {
+        id
+        title
+        thumbnailUrl
+        unreadCount
+      }
     }
   }
 }

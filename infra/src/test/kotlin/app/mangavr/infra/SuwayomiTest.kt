@@ -152,6 +152,15 @@ class SuwayomiTest {
     }
 
     @Test
+    fun `searches titles in every category`() = runBlocking {
+        web.enqueue(json("""{"data":{"mangas":{"totalCount":0,"nodes":[]}}}"""))
+
+        manga.search("one", offset = 0, limit = 50)
+
+        assertContains(sentBody(), """"variables":{"title":"one","offset":0,"limit":50}""")
+    }
+
+    @Test
     fun `reads manga details, with an unknown status from a newer server`() = runBlocking {
         web.enqueue(
             json(
@@ -287,5 +296,15 @@ class SuwayomiTest {
     @Test
     fun `never prints the password`() {
         assertFalse("s3cret" in Server(web.address, login).toString())
+    }
+
+    @Test
+    fun `lists each manga that was read last once, without the finished ones`() = runBlocking {
+        fun read(id: Int, unread: Int) =
+            """{"manga":{"id":$id,"title":"Manga $id","thumbnailUrl":null,"unreadCount":$unread}}"""
+        val nodes = listOf(read(3, 2), read(1, 0), read(3, 2), read(2, 5)).joinToString()
+        web.answer("RecentlyRead" to """{"data":{"chapters":{"nodes":[$nodes]}}}""")
+
+        assertEquals(listOf(3, 2), manga.recentlyRead().map { it.id })
     }
 }
