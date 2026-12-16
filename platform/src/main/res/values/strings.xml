@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="page_failed">Page %1$d did not load. Turn away and back to try again.</string>
+</resources>

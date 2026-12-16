@@ -1,5 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hello_title">Hello from Manga VR</string>
-    <string name="hello_body">If you can read this, the app is installed and running.</string>
+    <string name="back">Back</string>
+    <string name="try_again">Try again</string>
+    <string name="change_server">Change server</string>
+
+    <string name="connect_title">Connect to Suwayomi</string>
+    <string name="connect_found">Servers on this network</string>
+    <string name="connect_searching">Searching…</string>
+    <string name="connect_search_again">Search again</string>
+    <string name="connect_none_found">No server found. It may use another port, be on another network, or the Wi-Fi may keep devices apart. You can still type its address below.</string>
+    <string name="connect_probably">Probably Suwayomi, needs a login</string>
+    <string name="connect_manual">Or type the address</string>
+    <string name="connect_address">Server address</string>
+    <string name="connect_address_hint">For example 192.168.1.10 or https://manga.example.com</string>
+    <string name="connect_button">Connect</string>
+    <string name="connect_checking">Checking %1$s…</string>
+    <string name="login_title">Log in to %1$s</string>
+    <string name="login_username">Username</string>
+    <string name="login_password">Password</string>
+    <string name="login_button">Log in</string>
+
+    <string name="problem_invalid_address">This is not a valid address.</string>
+    <string name="problem_unreachable">The server did not answer. Check the address, and that the server is on.</string>
+    <string name="problem_not_suwayomi">Something answered at this address, but it is not Suwayomi.</string>
+    <string name="problem_wrong_login">The server did not accept this username and password.</string>
+    <string name="problem_unsupported_login">This server uses a login type the app does not support yet. Only no login and basic auth work.</string>
+
+    <string name="error_unreachable">The server does not answer. It may be off, or its address may have changed.</string>
+    <string name="error_login_required">The server now asks for a login. Connect to it again.</string>
+    <string name="error_failed">The server reported a problem: %1$s</string>
+
+    <string name="library_search">Search the library</string>
+    <string name="library_clear_search">Clear</string>
+    <string name="library_continue">Continue reading</string>
+    <string name="library_empty_category">No manga in this category.</string>
+    <string name="library_no_match">No title contains “%1$s”.</string>
+
+    <string name="manga_continue">Continue: %1$s</string>
+    <string name="manga_start">Start: %1$s</string>
+    <string name="manga_all_read">Every chapter is read.</string>
+    <string name="manga_chapters">Chapters (%1$d)</string>
+    <string name="manga_no_chapters">No chapters on the server.</string>
+    <string name="chapter_read">Read</string>
+    <string name="chapter_page">Page %1$d</string>
+    <string name="chapter_page_of">Page %1$d of %2$d</string>
+
+    <string name="reader_left_side">Turn the page to the left</string>
+    <string name="reader_right_side">Turn the page to the right</string>
+    <string name="reader_controls">Show or hide the controls</string>
+    <string name="reader_position">%1$s of %2$d</string>
+    <string name="reader_immersive">Read immersive</string>
+    <string name="reader_one_page">One page</string>
+    <string name="reader_two_pages">Two pages</string>
+    <string name="reader_webtoon">Webtoon</string>
+    <string name="reader_next_chapter">Next chapter</string>
+    <string name="reader_next_chapter_name">Next: %1$s</string>
+    <string name="reader_last_chapter">This is the last chapter.</string>
+    <string name="reader_opening">Opening…</string>
+    <string name="reader_right_to_left">Right to left</string>
+    <string name="reader_left_to_right">Left to right</string>
+    <string name="reader_not_saved">Progress is not saved yet. The app keeps trying.</string>
+    <string name="reader_no_pages">The server has no pages for this chapter.</string>
+    <string name="reader_page_failed">Page %1$d did not load.</string>
+
+    <string name="room_window">Read in window</string>
+    <string name="room_height">Size %1$d cm</string>
+    <string name="room_distance">Distance %1$d cm</string>
+    <string name="room_tilt">Tilt %1$d°</string>
+    <string name="room_zoom">Zoom %1$d%%</string>
+    <string name="room_dark">Dark room</string>
+    <string name="room_passthrough">Your room</string>
+    <string name="less">–</string>
+    <string name="more">+</string>
+
+    <string name="status_ongoing">Ongoing</string>
+    <string name="status_completed">Completed</string>
+    <string name="status_licensed">Licensed</string>
+    <string name="status_publishing_finished">Publishing finished</string>
+    <string name="status_cancelled">Cancelled</string>
+    <string name="status_on_hiatus">On hiatus</string>
 </resources>

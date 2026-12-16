@@ -30,6 +30,10 @@ Dicek 16 Des 2026. Sumber: dokumentasi resmi, Meta-Spatial-SDK-Samples (`a969b72
 - Permukaan ini tidak menerima input Android. Klik ditangani lewat `addInputListener` di panel.
 - Belum diuji: menggambar gambar diam ke permukaan ini, dan filter mana yang paling tajam.
 
+Pilihan Tahap 4 (16 Desember 2026): tekstur seukuran piksel asli halaman, tanpa filter, karena paling
+sederhana. Pemilik menilai semua pilihan mirip, tetapi log hanya mencatat pilihan tanpa filter yang pernah
+tampil. Kalau furigana kurang tajam, coba `layerFilters` di `ReadingRoom.pagePanel`.
+
 Mengukur ketajaman di headset: Meta menyediakan log resolusi tiap layer, termasuk resolusi yang
 disarankan.
 
