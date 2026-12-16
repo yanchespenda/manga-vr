@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hello_title">Hello from Manga VR</string>
+    <string name="hello_body">If you can read this, the app is installed and running.</string>
+</resources>

@@ -1,0 +1,58 @@
+query Categories {
+  categories(order: [{ by: ORDER, byType: ASC }]) {
+    nodes {
+      id
+      name
+      isDefaultCategory
+    }
+  }
+}
+
+# The default category matches no categoryId; its manga are the ones without any category.
+query Library($categoryId: Int, $withoutCategory: Boolean, $offset: Int!, $limit: Int!) {
+  mangas(
+    filter: {
+      inLibrary: { equalTo: true }
+      categoryId: { equalTo: $categoryId, isNull: $withoutCategory }
+    }
+    order: [{ by: TITLE, byType: ASC }, { by: ID, byType: ASC }]
+    offset: $offset
+    first: $limit
+  ) {
+    totalCount
+    nodes {
+      id
+      title
+      thumbnailUrl
+      unreadCount
+    }
+  }
+}
+
+query Manga($id: Int!) {
+  manga(id: $id) {
+    id
+    title
+    author
+    artist
+    description
+    genre
+    status
+    thumbnailUrl
+    unreadCount
+  }
+}
+
+query Chapters($mangaId: Int!) {
+  chapters(condition: { mangaId: $mangaId }, order: [{ by: SOURCE_ORDER, byType: ASC }]) {
+    nodes {
+      id
+      name
+      chapterNumber
+      scanlator
+      isRead
+      lastPageRead
+      pageCount
+    }
+  }
+}

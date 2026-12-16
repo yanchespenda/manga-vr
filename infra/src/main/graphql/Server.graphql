@@ -1,0 +1,13 @@
+query AboutServer {
+  aboutServer {
+    name
+    version
+  }
+}
+
+# Needs a login when the server has one, unlike aboutServer.
+query CheckAccess {
+  categories(first: 1) {
+    totalCount
+  }
+}

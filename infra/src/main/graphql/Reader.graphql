@@ -1,0 +1,13 @@
+mutation OpenChapter($chapterId: Int!) {
+  fetchChapterPages(input: { chapterId: $chapterId }) {
+    pages
+  }
+}
+
+mutation SaveProgress($chapterId: Int!, $lastPageRead: Int!, $isRead: Boolean) {
+  updateChapter(input: { id: $chapterId, patch: { lastPageRead: $lastPageRead, isRead: $isRead } }) {
+    chapter {
+      id
+    }
+  }
+}
