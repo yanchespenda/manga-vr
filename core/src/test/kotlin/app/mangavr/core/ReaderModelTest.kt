@@ -161,4 +161,18 @@ class ReaderModelTest {
         assertEquals(listOf(Progress(1, 1, isFinished = false), Progress(1, 4, isFinished = true)), progress)
         assertEquals(0f, reader.pageOffset)
     }
+
+    @Test
+    fun `jumps to a page and saves it`() {
+        val reader = reader(settings = DOUBLE)
+
+        reader.goTo(3)
+        assertEquals(listOf(3, 4), reader.state.value.visible)
+        // Its neighbour is already in view.
+        reader.goTo(4)
+        reader.goTo(99)
+
+        assertEquals(1, reader.state.value.jumps)
+        assertEquals(listOf(4), progress.map { it.lastPageRead })
+    }
 }

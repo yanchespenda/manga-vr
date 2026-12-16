@@ -14,58 +14,106 @@ class LibraryModelTest {
     private val server = FakeMangaServer(librarySize = 130)
     private val model by lazy { LibraryModel(server, testScope()) }
     private val state get() = model.state.value
+    private val ids get() = state.manga.map { it.id }
 
     private fun awaitLoaded() = runBlocking {
         withTimeout(5.seconds) { model.state.first { !it.isLoading } }
     }
 
-    @Test
-    fun `opens the first category`() {
-        assertEquals(server.default, state.selected)
-        assertEquals(60, state.manga.size)
-        assertEquals(130, state.totalCount)
+    private fun search(text: String) {
+        model.search(text)
+        awaitLoaded()
     }
 
     @Test
-    fun `loads the rest in parts and then stops`() {
-        repeat(5) { model.loadMore() }
+    fun `opens the first category, all of it`() {
+        assertEquals(server.default, state.selected)
+        assertEquals(130, state.manga.size)
+        assertEquals(130, state.totalCount)
 
-        assertEquals((0 until 130).toList(), state.manga.map { it.id })
-        val parts = listOf("Default from 0", "Default from 60", "Default from 120")
-        assertEquals(listOf("categories") + parts, server.requests - "recent")
+        model.loadMore()
+        assertEquals(listOf("categories", "Default"), server.requests - "recent")
     }
 
     @Test
     fun `starts over in another category`() {
-        model.loadMore()
-
         model.select(server.action)
 
-        assertEquals(60, state.manga.size)
-        assertEquals("Action from 0", server.requests.last())
+        assertEquals(130, state.manga.size)
+        assertEquals("Action", server.requests.last())
+    }
+
+    @Test
+    fun `sorts and filters as the server says`() {
+        server.library = listOf(3 to 10L, 1 to 30L, 2 to 20L).map { (id, time) -> LibraryManga(summary(id), addedAt = time) }
+        server.options = LibraryOptions(LibrarySort.DateAdded, isDescending = true)
+
+        assertEquals(listOf(1, 2, 3), ids)
+    }
+
+    @Test
+    fun `changes the sorting at once, and for every device`() {
+        server.library = listOf(1, 2).map { LibraryManga(summary(it).copy(unreadCount = it - 1)) }
+        assertEquals(listOf(1, 2), ids)
+        val options = LibraryOptions(LibrarySort.Title, isDescending = true)
+
+        model.changeOptions(options)
+        assertEquals(listOf(2, 1), ids)
+        assertEquals(options, server.options)
+        assertEquals(options, state.categories.first().options)
+
+        model.changeOptions(options.copy(unread = true))
+        assertEquals(listOf(2), ids)
+        assertEquals("options of Default", server.requests.last())
+    }
+
+    @Test
+    fun `keeps a change the server did not take, and says why`() {
+        assertEquals(130, state.manga.size)
+        server.failure = unreachable()
+
+        model.changeOptions(LibraryOptions(LibrarySort.Title, isDescending = true))
+
+        assertIs<ServerException.Unreachable>(state.optionsError)
+        assertEquals(129, ids.max())
+        assertEquals(0, ids.last())
+
+        server.failure = null
+        model.changeOptions(state.selected!!.options)
+        assertNull(state.optionsError)
+        assertEquals(LibraryOptions(), server.optionsBefore)
+        assertEquals(state.selected?.options, server.options)
+    }
+
+    @Test
+    fun `loads search results in parts and then stops`() {
+        search("manga")
+        repeat(5) { model.loadMore() }
+
+        assertEquals((0 until 130).toList(), ids)
+        val parts = listOf(0, 60, 120).map { "search 'manga' from $it" }
+        assertEquals(parts, server.requests.filter { "search" in it })
     }
 
     @Test
     fun `searches only for the last text typed`() {
         model.search("o")
-        model.search("one ")
-        awaitLoaded()
+        search("one ")
 
         assertEquals(listOf("search 'one' from 0"), server.requests.filter { "search" in it })
     }
 
     @Test
     fun `returns to the category when the search is cleared`() {
-        model.search("one")
-        awaitLoaded()
-        model.search("")
-        awaitLoaded()
+        search("one")
+        search("")
 
-        assertEquals("Default from 0", server.requests.last())
+        assertEquals("Default", server.requests.last())
     }
 
     @Test
     fun `keeps what is loaded when a later part fails, and retries only on request`() {
+        search("manga")
         assertEquals(60, state.manga.size)
         server.failure = unreachable()
         model.loadMore()
@@ -77,6 +125,7 @@ class LibraryModelTest {
         assertEquals(60, state.manga.size)
 
         model.retry()
+        awaitLoaded()
         assertNull(state.error)
         assertEquals(120, state.manga.size)
     }
@@ -91,6 +140,6 @@ class LibraryModelTest {
         model.retry()
 
         assertEquals(server.default, state.selected)
-        assertEquals(60, state.manga.size)
+        assertEquals(130, state.manga.size)
     }
 }

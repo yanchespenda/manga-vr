@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -26,21 +27,33 @@ data class LibraryState(
     val totalCount: Int? = null,
     val isLoading: Boolean = true,
     val error: ServerException? = null,
+    /** Why the server did not take the last change of the sorting and filters. */
+    val optionsError: ServerException? = null,
 )
 
-/** The library grid, loaded in parts. Call it from one thread, the one [scope] runs on. */
+/**
+ * The library grid: a whole category, because the server cannot sort by everything the user can, or search results in
+ * parts. Call it from one thread, the one [scope] runs on.
+ */
 class LibraryModel internal constructor(val server: MangaServer, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(LibraryState())
     val state: StateFlow<LibraryState> = _state.asStateFlow()
 
+    /** Everything in the selected category, also what the filters hide. */
+    private var content = emptyList<LibraryManga>()
+    private val seed = Random.nextInt()
     private var job: Job? = null
+    private var saving: Job? = null
+
+    /** The options on the server, for the categories where it did not take a change. */
+    private val unsaved = mutableMapOf<Int, LibraryOptions>()
 
     init {
         load()
     }
 
     fun select(category: Category) {
-        if (category == state.value.selected && state.value.query.isEmpty()) return
+        if (category.id == state.value.selected?.id && state.value.query.isEmpty()) return
         _state.update { it.copy(selected = category, query = "") }
         startOver()
     }
@@ -52,24 +65,64 @@ class LibraryModel internal constructor(val server: MangaServer, private val sco
         startOver(after = TYPING_PAUSE)
     }
 
+    /** Sorts and filters the selected category, here at once and then on the server. */
+    fun changeOptions(options: LibraryOptions) {
+        val before = state.value.selected ?: return
+        val after = before.copy(options = options)
+        _state.update { current ->
+            current.copy(
+                selected = after,
+                categories = current.categories.map { if (it.id == after.id) after else it },
+                optionsError = null,
+            )
+        }
+        if (state.value.query.isEmpty() && state.value.totalCount != null) arrange()
+
+        val earlier = saving
+        saving = scope.launch {
+            earlier?.join()
+            val stored = unsaved.remove(before.id) ?: before.options
+            try {
+                server.saveOptions(before.copy(options = stored), options)
+            } catch (e: ServerException) {
+                unsaved[before.id] = stored
+                _state.update { it.copy(optionsError = e) }
+            }
+        }
+    }
+
     fun retry() = load()
 
     /** Does nothing while a part is loading, after an error, or when everything is loaded. */
     fun loadMore() {
         val current = state.value
-        val hasMore = current.totalCount != null && current.manga.size < current.totalCount
+        val hasMore = current.query.isNotEmpty() && current.totalCount != null && current.manga.size < current.totalCount
         if (hasMore && !current.isLoading && current.error == null) load()
     }
 
-    /** Keeps the grid and the recent manga right without loading them again. */
-    internal fun wasRead(manga: MangaSummary, unreadCount: Int?) = _state.update { current ->
-        val updated = manga.copy(unreadCount = unreadCount ?: manga.unreadCount)
-        val others = current.recent.filter { it.id != manga.id }
+    /** Takes in what other devices changed, unless it is loading already. */
+    internal fun refresh() {
+        if (!state.value.isLoading) reload()
+    }
 
-        current.copy(
-            manga = current.manga.map { if (it.id == manga.id) updated else it },
-            recent = if (updated.unreadCount > 0) listOf(updated) + others else others,
-        )
+    /** Takes in what changed on the server. The old content stays until the new has arrived. */
+    internal fun reload() {
+        if (state.value.categories.isEmpty()) return load()
+        scope.launch { loadRecent(keepsOthers = false) }
+        load(replaces = true)
+    }
+
+    /** Keeps the grid and the recent manga right without loading them again. */
+    internal fun wasRead(updated: MangaSummary) {
+        content = content.map { if (it.summary.id == updated.id) it.copy(summary = updated) else it }
+        _state.update { current ->
+            val others = current.recent.filter { it.id != updated.id }
+
+            current.copy(
+                manga = current.manga.map { if (it.id == updated.id) updated else it },
+                recent = if (updated.unreadCount > 0 && updated.isInLibrary) listOf(updated) + others else others,
+            )
+        }
     }
 
     private fun startOver(after: Duration = Duration.ZERO) {
@@ -77,14 +130,14 @@ class LibraryModel internal constructor(val server: MangaServer, private val sco
         load(after)
     }
 
-    private fun load(after: Duration = Duration.ZERO) {
+    private fun load(after: Duration = Duration.ZERO, replaces: Boolean = false) {
         job?.cancel()
         _state.update { it.copy(isLoading = true, error = null) }
         job = scope.launch {
             delay(after)
             try {
-                if (state.value.categories.isEmpty()) loadCategories()
-                loadPart()
+                if (replaces || state.value.categories.isEmpty()) loadCategories()
+                if (state.value.query.isEmpty()) loadCategory() else loadMatches(replaces)
             } catch (e: ServerException) {
                 _state.update { it.copy(isLoading = false, error = e) }
             }
@@ -92,12 +145,22 @@ class LibraryModel internal constructor(val server: MangaServer, private val sco
     }
 
     private suspend fun loadCategories() {
-        val categories = server.categories()
-        _state.update { it.copy(categories = categories, selected = categories.firstOrNull()) }
-        scope.launch { loadRecent() }
+        val isFirst = state.value.categories.isEmpty()
+        var categories: List<Category>
+        do {
+            // Otherwise the answer could bring back the options from before the last change.
+            val lastSaving = saving?.also { it.join() }
+            categories = server.categories()
+        } while (saving !== lastSaving)
+        unsaved.clear()
+        _state.update { current ->
+            val selected = categories.find { it.id == current.selected?.id } ?: categories.firstOrNull()
+            current.copy(categories = categories, selected = selected)
+        }
+        if (isFirst) scope.launch { loadRecent() }
     }
 
-    private suspend fun loadRecent() {
+    private suspend fun loadRecent(keepsOthers: Boolean = true) {
         val recent = try {
             server.recentlyRead()
         } catch (_: ServerException) {
@@ -105,20 +168,30 @@ class LibraryModel internal constructor(val server: MangaServer, private val sco
             return
         }
         // Anything read while this was loading is newer than the answer.
-        _state.update { current -> current.copy(recent = (current.recent + recent).distinctBy { it.id }) }
+        _state.update { current ->
+            current.copy(recent = if (keepsOthers) (current.recent + recent).distinctBy { it.id } else recent)
+        }
     }
 
-    private suspend fun loadPart() {
+    private suspend fun loadCategory() {
+        content = state.value.selected?.let { server.library(it) }.orEmpty()
+        arrange()
+        _state.update { it.copy(isLoading = false) }
+    }
+
+    private fun arrange() {
+        val options = state.value.selected?.options ?: LibraryOptions()
+        val manga = content.arranged(options, seed).map { it.summary }
+        _state.update { it.copy(manga = manga, totalCount = manga.size) }
+    }
+
+    private suspend fun loadMatches(replaces: Boolean) {
         val current = state.value
-        val offset = current.manga.size
-        val page = when {
-            current.query.isNotEmpty() -> server.search(current.query, offset, PART_SIZE)
-            current.selected != null -> server.library(current.selected, offset, PART_SIZE)
-            else -> LibraryPage(emptyList(), totalCount = 0)
-        }
+        val offset = if (replaces) 0 else current.manga.size
+        val page = server.search(current.query, offset, PART_SIZE)
 
         // An empty part means the library shrank while scrolling, so this is the end.
         val totalCount = if (page.items.isEmpty()) offset else page.totalCount
-        _state.update { it.copy(manga = it.manga + page.items, totalCount = totalCount, isLoading = false) }
+        _state.update { it.copy(manga = it.manga.take(offset) + page.items, totalCount = totalCount, isLoading = false) }
     }
 }

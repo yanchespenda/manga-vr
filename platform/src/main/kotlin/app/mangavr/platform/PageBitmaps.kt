@@ -7,6 +7,7 @@ import app.mangavr.core.ServerException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withContext
 private const val MAX_PIXELS = 24_000_000L
 
 /** Decoded pages around the visible one. Call it from one thread, the one [scope] runs on. */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class PageBitmaps(private val server: MangaServer, private val scope: CoroutineScope) {
     private val loading = mutableMapOf<String, Deferred<Bitmap?>>()
 
@@ -33,10 +35,13 @@ internal class PageBitmaps(private val server: MangaServer, private val scope: C
         return bitmap
     }
 
+    /** The page if it is ready to be shown now. */
+    fun ready(path: String): Bitmap? = loading[path]?.takeIf { it.isCompleted && !it.isCancelled }?.getCompleted()
+
     private suspend fun load(path: String): Bitmap? =
         try {
             val bytes = server.page(path)
-            withContext(Dispatchers.Default) { decode(bytes) }
+            withContext(Dispatchers.Default) { decode(bytes)?.also(Bitmap::prepareToDraw) }
         } catch (_: ServerException) {
             null
         }

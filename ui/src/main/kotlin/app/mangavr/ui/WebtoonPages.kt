@@ -2,7 +2,6 @@ package app.mangavr.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,19 +16,17 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.mangavr.core.ReaderModel
 import app.mangavr.core.ReaderState
+import app.mangavr.core.Side
 import app.mangavr.core.StripPosition
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -46,29 +43,32 @@ private val StripWidth = 720.dp
 /** The pages as one strip. Scrolling follows the thumbstick and dragging; the sides scroll one step per tap. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun WebtoonPages(model: ReaderModel, state: ReaderState, onControls: (isVisible: Boolean?) -> Unit) {
+internal fun WebtoonPages(
+    model: ReaderModel,
+    state: ReaderState,
+    onControls: (isVisible: Boolean?) -> Unit,
+    end: @Composable () -> Unit,
+) {
     val list = rememberLazyListState(initialFirstVisibleItemIndex = state.page)
     val ratios = remember { mutableStateMapOf<Int, Float>() }
     val scope = rememberCoroutineScope()
-    val controls by rememberUpdatedState(onControls)
 
     KeepPosition(model, list)
+    LaunchedEffect(state.jumps) { if (state.jumps > 0) list.scrollToItem(state.page) }
 
     fun step(direction: Int) {
         scope.launch {
             val distance = direction * TAP_STEP * list.layoutInfo.viewportSize.height
-            if (list.animateScrollBy(distance) == 0f && (direction < 0 || !model.next())) controls(true)
+            if (list.animateScrollBy(distance) == 0f && (direction < 0 || !model.next())) onControls(true)
         }
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures { tap ->
-                when {
-                    tap.x < size.width / 3 -> step(-1)
-                    tap.x > size.width * 2 / 3 -> step(1)
-                    else -> controls(null)
-                }
+        modifier = Modifier.fillMaxSize().onPageTap { side ->
+            when (side) {
+                Side.Left -> step(-1)
+                Side.Right -> step(1)
+                null -> onControls(null)
             }
         },
         contentAlignment = Alignment.TopCenter,
@@ -85,7 +85,6 @@ internal fun WebtoonPages(model: ReaderModel, state: ReaderState, onControls: (i
                     server = model.server,
                     path = state.pages[page],
                     number = page + 1,
-                    isVisible = true,
                     alignment = Alignment.Center,
                     onSize = { width, height -> ratios[page] = width.toFloat() / height },
                     modifier = Modifier
@@ -96,7 +95,7 @@ internal fun WebtoonPages(model: ReaderModel, state: ReaderState, onControls: (i
                 )
             }
             item {
-                Column(Modifier.padding(48.dp), Arrangement.Center, Alignment.CenterHorizontally) { ChapterEnd(model) }
+                Column(Modifier.padding(48.dp), Arrangement.Center, Alignment.CenterHorizontally) { end() }
             }
         }
     }

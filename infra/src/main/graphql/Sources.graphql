@@ -1,0 +1,120 @@
+query Sources {
+  sources(order: [{ by: NAME, byType: ASC }]) {
+    nodes {
+      id
+      name
+      lang
+      iconUrl
+      supportsLatest
+      contentWarning
+      meta {
+        key
+        value
+      }
+    }
+  }
+  metas {
+    nodes {
+      key
+      value
+    }
+  }
+}
+
+fragment FilterFields on Filter {
+  ... on HeaderFilter {
+    name
+  }
+  ... on GroupFilter {
+    name
+  }
+  ... on TextFilter {
+    name
+    text: default
+  }
+  ... on CheckBoxFilter {
+    name
+    isOn: default
+  }
+  ... on TriStateFilter {
+    name
+    state: default
+  }
+  ... on SelectFilter {
+    name
+    values
+    selected: default
+  }
+  ... on SortFilter {
+    name
+    values
+    sorted: default {
+      index
+      ascending
+    }
+  }
+}
+
+# Some sources have groups inside a group.
+query SourceFilters($source: LongString!) {
+  source(id: $source) {
+    meta {
+      key
+      value
+    }
+    filters {
+      ...FilterFields
+      ... on GroupFilter {
+        filters {
+          ...FilterFields
+          ... on GroupFilter {
+            filters {
+              ...FilterFields
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+query SourceSettings($source: LongString!) {
+  source(id: $source) {
+    meta {
+      key
+      value
+    }
+  }
+}
+
+mutation SaveSourceSetting($source: LongString!, $key: String!, $value: String!) {
+  setSourceMeta(input: { meta: { sourceId: $source, key: $key, value: $value } }) {
+    meta {
+      key
+    }
+  }
+}
+
+mutation SourceManga(
+  $source: LongString!
+  $type: FetchSourceMangaType!
+  $query: String
+  $filters: [FilterChangeInput!]
+  $page: Int!
+) {
+  fetchSourceManga(input: { source: $source, type: $type, query: $query, filters: $filters, page: $page }) {
+    hasNextPage
+    mangas {
+      ...MangaFields
+    }
+  }
+}
+
+# A list of a source only gives the title and the cover.
+mutation FetchManga($id: Int!, $fetchManga: Boolean!, $fetchChapters: Boolean!) {
+  fetchMangaAndChapters(input: { id: $id, fetchManga: $fetchManga, fetchChapters: $fetchChapters }) {
+    manga {
+      ...MangaDetails
+    }
+  }
+}

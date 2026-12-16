@@ -13,12 +13,13 @@ class AppModelTest {
     private val opened = mutableListOf<String>()
     private val server = FakeMangaServer(librarySize = 3)
     private val readings = FakeReadingStore()
+    private val roomStore = FakeRoomStore()
     private val connector = FakeConnector { address, login ->
         ConnectResult.Connected(Server(address, login), ServerInfo("Suwayomi-Server", "v2"))
     }
 
     private fun app(store: ServerStore) =
-        AppModel(FakeFinder(), connector, store, readings, testScope()) {
+        AppModel(FakeFinder(), connector, store, readings, roomStore, testScope()) {
             opened += it.address
             server
         }
@@ -137,6 +138,20 @@ class AppModelTest {
     }
 
     @Test
+    fun `goes from a chapter straight to the library`() {
+        server.chapters = listOf(chapter(1))
+        val app = app(FakeStore(saved))
+        app.openManga(summary(1))
+        app.openChapter(server.chapters[0])
+
+        app.openTab(Tab.Library)
+
+        app.shows<Screen.Library>()
+        app.back()
+        app.shows<Screen.Library>()
+    }
+
+    @Test
     fun `continues a recent manga in its next chapter`() {
         server.recent = listOf(summary(2), summary(1))
         val app = app(FakeStore(saved))
@@ -153,6 +168,101 @@ class AppModelTest {
         assertEquals(listOf(2), library.state.value.recent.map { it.id })
         app.back()
         app.shows<Screen.Manga>()
+    }
+
+    @Test
+    fun `moves between the tabs, and back to the library`() {
+        val app = app(FakeStore(saved))
+
+        Tab.entries.forEach {
+            app.openTab(it)
+            assertEquals(it, app.screen.value.tab)
+        }
+        app.back()
+
+        app.shows<Screen.Library>()
+        assertFalse(app.screen.value.canGoBack)
+    }
+
+    @Test
+    fun `takes in what another device changed when the library opens again`() {
+        val app = app(FakeStore(saved))
+        val library = app.shows<Screen.Library>().model
+        app.openTab(Tab.History)
+        server.options = LibraryOptions(LibrarySort.Title, isDescending = true)
+
+        app.openTab(Tab.Library)
+
+        assertEquals(server.options, library.state.value.selected?.options)
+        assertEquals(listOf(2, 1, 0), library.state.value.manga.map { it.id })
+    }
+
+    @Test
+    fun `returns from a chapter in the updates to fresh updates`() {
+        server.entries = listOf(ChapterEntry(summary(1), chapter(1, isRead = true), 100))
+        val app = app(FakeStore(saved))
+        app.openTab(Tab.Updates)
+
+        app.openEntry(server.entries.single())
+        assertEquals(1, app.shows<Screen.Reader>().model.chapter.id)
+        app.back()
+        assertEquals(Tab.Updates, app.shows<Screen.Manga>().tab)
+        app.back()
+
+        app.shows<Screen.Updates>()
+        assertEquals(2, server.requests.count { it == "updates from 0" })
+    }
+
+    @Test
+    fun `goes on from the history with the next chapter when the last one is finished`() {
+        server.entries = listOf(ChapterEntry(summary(1), chapter(1, isRead = true), 100))
+        val app = app(FakeStore(saved))
+        app.openTab(Tab.History)
+
+        app.openEntry(server.entries.single())
+
+        assertEquals(2, app.shows<Screen.Reader>().model.chapter.id)
+    }
+
+    @Test
+    fun `adds a manga from a source to the library`() {
+        server.isInLibrary = false
+        val app = app(FakeStore(saved))
+        app.openTab(Tab.Browse)
+        app.openSource(app.shows<Screen.Sources>().model.state.value.sources.single())
+        val source = app.shows<Screen.SourceManga>().model
+        server.requests.clear()
+
+        app.openManga(source.state.value.manga.single())
+        app.shows<Screen.Manga>().model.toggleInLibrary()
+        app.back()
+
+        assertSame(source, app.shows<Screen.SourceManga>().model)
+        assertTrue(source.state.value.manga.single().isInLibrary)
+        assertTrue("in library 10 true" in server.requests)
+        assertEquals("Default", server.requests.last())
+        app.back()
+        app.shows<Screen.Sources>()
+    }
+
+    @Test
+    fun `does not offer to continue a manga outside the library`() {
+        server.isInLibrary = false
+        val app = app(FakeStore(saved))
+        val library = app.shows<Screen.Library>().model
+
+        app.continueReading(summary(1))
+        app.shows<Screen.Reader>().model.next()
+
+        assertTrue(library.state.value.recent.isEmpty())
+    }
+
+    @Test
+    fun `opens the room the way it was left`() {
+        val room = RoomSettings(heightCm = 170, background = Background.Passthrough)
+        roomStore.saved = room
+
+        assertEquals(room, app(FakeStore(saved)).room.value)
     }
 
     @Test

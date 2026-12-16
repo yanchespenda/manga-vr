@@ -62,7 +62,17 @@ disarankan.
 
 ## Performa
 
-Build debug jauh lebih lambat daripada release. Ukur frame rate hanya di build release.
+Build debug jauh lebih lambat daripada release. Ukur frame rate hanya di build release, dan pasang
+build itu untuk pemakaian sehari-hari (`./gradlew :app:quest:assembleRelease`, ditandatangani kunci debug
+sehingga bisa saling menimpa dengan build debug).
+
+Halaman imersif digambar dengan `Surface.lockHardwareCanvas()`. `lockCanvas()` menggambar dengan CPU dan
+terlalu lambat untuk animasi. Bitmap di canvas hardware paling besar 100 MB (`PageBitmaps` membatasi 96 MB).
+
+## Komponen UI
+
+`com.meta.spatial:meta-spatial-sdk-uiset` adalah set UI resmi Meta, versinya mengikuti SDK. Yang dipakai:
+tombol, ikon, font Inter, dan efek sorot. Pasang `MaterialTheme` di luar `SpatialTheme`.
 
 ## Sumber
 

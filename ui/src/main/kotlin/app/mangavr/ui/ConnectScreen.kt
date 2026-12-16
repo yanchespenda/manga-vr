@@ -1,23 +1,21 @@
 package app.mangavr.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,6 +40,8 @@ import app.mangavr.core.ConnectProblem
 import app.mangavr.core.ConnectState
 import app.mangavr.core.FoundServer
 import app.mangavr.core.Login
+import com.meta.spatial.uiset.theme.icons.SpatialIcons
+import com.meta.spatial.uiset.theme.icons.regular.WifiOn
 
 /** [onBack] is null when there is no library to return to. */
 @Composable
@@ -53,11 +54,12 @@ internal fun ConnectScreen(model: ConnectModel, onBack: (() -> Unit)?) {
         onDispose(model::stopSearch)
     }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            modifier = Modifier.widthIn(max = 760.dp).verticalScroll(rememberScrollState()).padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Pane {
             val loginFor = state.loginFor
             if (loginFor == null) ServerChoice(model, state, onBack) else LoginForm(model, state, loginFor)
         }
@@ -75,7 +77,7 @@ private fun ColumnScope.ServerChoice(model: ConnectModel, state: ConnectState, o
     }
 
     Header(stringResource(if (state.isSearching) R.string.connect_searching else R.string.connect_found), isSmall = true) {
-        if (state.isSearching) CircularProgressIndicator(Modifier.size(32.dp))
+        if (state.isSearching) Spinner()
         SideButton(stringResource(R.string.connect_search_again), model::search, enabled = !state.isSearching)
     }
     state.found.forEach { server ->
@@ -92,6 +94,7 @@ private fun ColumnScope.ServerChoice(model: ConnectModel, state: ConnectState, o
         label = { Text(stringResource(R.string.connect_address)) },
         supportingText = { Text(stringResource(R.string.connect_address_hint)) },
         singleLine = true,
+        shape = Corners.Card,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = { if (canConnect) model.connect(address) }),
         modifier = Modifier.fillMaxWidth(),
@@ -107,14 +110,24 @@ private fun ColumnScope.ServerChoice(model: ConnectModel, state: ConnectState, o
 
 @Composable
 private fun FoundServerCard(server: FoundServer, enabled: Boolean, onClick: () -> Unit) {
-    Card(onClick, Modifier.fillMaxWidth().heightIn(min = TargetHeight), enabled) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Corners.Group)
+            .background(Palette.Fill)
+            .clickable(enabled, onClick = onClick)
+            .padding(horizontal = Space.Large, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.Medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(SpatialIcons.Regular.WifiOn, null, Modifier.size(24.dp))
+        Column {
             val info = server.info
             Text(
                 if (info == null) stringResource(R.string.connect_probably) else "${info.name} ${info.version}",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
             )
-            Text(server.address, style = MaterialTheme.typography.bodyLarge)
+            Text(server.address, color = Palette.Dim)
         }
     }
 }
@@ -134,12 +147,14 @@ private fun ColumnScope.LoginForm(model: ConnectModel, state: ConnectState, addr
         onValueChange = { username = it },
         label = { Text(stringResource(R.string.login_username)) },
         singleLine = true,
+        shape = Corners.Card,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
         modifier = Modifier.fillMaxWidth(),
     )
     OutlinedSecureTextField(
         state = password,
         label = { Text(stringResource(R.string.login_password)) },
+        shape = Corners.Card,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
         onKeyboardAction = { logIn() },
         modifier = Modifier.fillMaxWidth(),

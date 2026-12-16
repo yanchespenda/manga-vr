@@ -20,14 +20,14 @@ class ImmersiveActivity : ReadingRoom() {
         val screen by model.screen.collectAsState()
         val reader = (screen as? Screen.Reader)?.model ?: return
         val room by room.collectAsState()
-        val zoom by zoom.collectAsState()
         RoomControls(
             model = reader,
             room = room,
-            zoom = zoom,
             onRoom = { this.room.value = it },
             onZoom = ::zoomBy,
             onLeave = ::leave,
+            // The room closes by itself once no chapter is open.
+            onManga = model::back,
         )
     }
 

@@ -26,7 +26,16 @@ internal class FakeMangaServer(private val librarySize: Int = 0) : MangaServer {
     var genres = emptyList<String>()
     var chapters = listOf(chapter(1, isRead = true), chapter(2))
     var recent = emptyList<MangaSummary>()
+    var entries = emptyList<ChapterEntry>()
+    var updateChecks = 0
+    var savedSearches = emptyList<SavedSearch>()
+    var isInLibrary = true
+    val source = Source("1", "Source", "en", "/icon", supportsLatest = true)
     var failure: ServerException? = null
+
+    var options = LibraryOptions()
+    var optionsBefore: LibraryOptions? = null
+    var library = List(librarySize) { LibraryManga(summary(it)) }
 
     private fun part(offset: Int, limit: Int) =
         LibraryPage((offset until minOf(offset + limit, librarySize)).map(::summary), librarySize)
@@ -38,12 +47,18 @@ internal class FakeMangaServer(private val librarySize: Int = 0) : MangaServer {
 
     override suspend fun categories(): List<Category> {
         record("categories")
-        return listOf(default, action)
+        return listOf(default.copy(options = options), action)
     }
 
-    override suspend fun library(category: Category, offset: Int, limit: Int): LibraryPage {
-        record("${category.name} from $offset")
-        return part(offset, limit)
+    override suspend fun library(category: Category): List<LibraryManga> {
+        record(category.name)
+        return library
+    }
+
+    override suspend fun saveOptions(category: Category, options: LibraryOptions) {
+        record("options of ${category.name}")
+        optionsBefore = category.options
+        this.options = options
     }
 
     override suspend fun search(title: String, offset: Int, limit: Int): LibraryPage {
@@ -56,9 +71,58 @@ internal class FakeMangaServer(private val librarySize: Int = 0) : MangaServer {
         return recent
     }
 
+    override suspend fun updates(offset: Int, limit: Int): ChapterPage {
+        record("updates from $offset")
+        return ChapterPage(entries.drop(offset).take(limit), entries.size)
+    }
+
+    override suspend fun history(offset: Int, limit: Int): ChapterPage {
+        record("history from $offset")
+        return ChapterPage(entries.drop(offset).take(limit), entries.size)
+    }
+
+    override suspend fun startLibraryUpdate() = record("update library")
+
+    override suspend fun isUpdatingLibrary(): Boolean {
+        record("is updating")
+        return updateChecks-- > 0
+    }
+
+    override suspend fun sources(): List<Source> {
+        record("sources")
+        return listOf(source)
+    }
+
+    override suspend fun sourceManga(source: Source, listing: SourceListing, page: Int): SourcePage {
+        record("$listing page $page")
+        return SourcePage(listOf(summary(page * 10).copy(isInLibrary = false)), hasNext = page < 2)
+    }
+
+    override suspend fun sourceFilters(source: Source): SourceFilters {
+        record("filters")
+        return SourceFilters(listOf(SourceFilter.Field("Done", FilterState.Check(false))), savedSearches)
+    }
+
+    override suspend fun saveSearch(source: Source, search: SavedSearch): List<SavedSearch> {
+        record("save search ${search.name}")
+        savedSearches += search
+        return savedSearches
+    }
+
+    override suspend fun deleteSearch(source: Source, name: String): List<SavedSearch> {
+        record("delete search $name")
+        savedSearches = savedSearches.filter { it.name != name }
+        return savedSearches
+    }
+
+    override suspend fun setInLibrary(mangaId: Int, isInLibrary: Boolean) {
+        record("in library $mangaId $isInLibrary")
+        this.isInLibrary = isInLibrary
+    }
+
     override suspend fun manga(mangaId: Int): MangaDetails {
         record("manga $mangaId")
-        return MangaDetails(mangaId, "Manga $mangaId", null, null, null, genres, MangaStatus.Unknown, null, 0)
+        return MangaDetails(mangaId, "Manga $mangaId", null, null, null, genres, MangaStatus.Unknown, null, 0, isInLibrary)
     }
 
     override suspend fun chapters(mangaId: Int): List<Chapter> {
@@ -103,5 +167,13 @@ internal class FakeReadingStore : ReadingStore {
 
     override suspend fun save(serverAddress: String, mangaId: Int, settings: ReadingSettings) {
         saved[serverAddress to mangaId] = settings
+    }
+}
+
+internal class FakeRoomStore(var saved: RoomSettings? = null) : RoomStore {
+    override suspend fun load() = saved
+
+    override suspend fun save(settings: RoomSettings) {
+        saved = settings
     }
 }

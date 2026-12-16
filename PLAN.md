@@ -135,10 +135,23 @@ muat chapter.
 - Lanjut ke chapter berikutnya, daftar "lanjutkan membaca" di beranda.
 - Pemeriksaan performa: frame rate stabil, pemakaian memori saat chapter panjang.
 
+### Tahap 6 — Tampilan bergaya Hotaru dan gerakan halus (H)
+
+- Jendela transparan dengan bentuk membulat, menu di kiri: Library, Updates, Browse, History, Settings.
+- Jelajah source, tambah atau hapus manga dari library, periksa chapter baru dari headset.
+- Halaman mengikuti seretan dan bergeser saat dibalik, di jendela maupun ruang imersif; gulir, zoom,
+  ukuran, dan jarak bergerak halus. Halaman imersif digambar oleh GPU.
+- Bahasa source, urutan dan filter per kategori, serta pencarian tersimpan mengikuti setelan web UI di
+  server, jadi sama di semua perangkat. Source bisa dijelajahi dengan filter miliknya sendiri.
+- Bar di jendela baca sembunyi sendiri; layar imersif mengikuti bentuk halaman. Setelah chapter terakhir ada
+  jalan kembali ke manga dan library. Sampul yang belum dimuat tampil sebagai placeholder.
+- Yang dipasang ke headset adalah build release, bukan debug.
+
+Terima: pemilik menilai gerakannya tidak lagi kaku di kedua mode.
+
 ### Nanti (belum dijadwalkan)
 
-Jelajah source dan tambah manga ke library, download offline, update library dari headset,
-sinkronisasi tracker.
+Download offline, sinkronisasi tracker, memindahkan halaman imersif dengan tangan.
 
 ## 6. Risiko dan cara meredamnya
 

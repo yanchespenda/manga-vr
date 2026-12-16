@@ -1,22 +1,29 @@
 package app.mangavr.platform
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.animation.DecelerateInterpolator
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
 import app.mangavr.core.Background
+import app.mangavr.core.Glide
 import app.mangavr.core.ReaderModel
 import app.mangavr.core.ReaderState
 import app.mangavr.core.ReadingDirection
 import app.mangavr.core.RoomSettings
 import app.mangavr.core.Side
+import app.mangavr.core.StickZoom
 import app.mangavr.core.StripPosition
 import app.mangavr.core.Zoom
+import app.mangavr.core.approach
 import com.meta.spatial.compose.ComposeFeature
 import com.meta.spatial.compose.ComposeViewPanelRegistration
 import com.meta.spatial.core.Entity
@@ -26,7 +33,9 @@ import com.meta.spatial.core.Query
 import com.meta.spatial.core.SpatialFeature
 import com.meta.spatial.core.SystemBase
 import com.meta.spatial.core.Vector3
+import com.meta.spatial.core.Vector4
 import com.meta.spatial.runtime.ButtonBits
+import com.meta.spatial.runtime.PanelSceneObject
 import com.meta.spatial.toolkit.AppSystemActivity
 import com.meta.spatial.toolkit.Controller
 import com.meta.spatial.toolkit.DpPerMeterDisplayOptions
@@ -34,6 +43,7 @@ import com.meta.spatial.toolkit.MediaPanelRenderOptions
 import com.meta.spatial.toolkit.MediaPanelSettings
 import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.PanelRegistration
+import com.meta.spatial.toolkit.PanelStyleOptions
 import com.meta.spatial.toolkit.PixelDisplayOptions
 import com.meta.spatial.toolkit.QuadShapeOptions
 import com.meta.spatial.toolkit.Scale
@@ -50,27 +60,48 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.sign
 
 private const val CONTROLS_WIDTH_METERS = 1.1f
-private const val CONTROLS_HEIGHT_METERS = 0.3f
+private const val CONTROLS_HEIGHT_METERS = 0.45f
 private const val DP_PER_METER = 833f
-private val CONTROLS_POSE = Pose(Vector3(0f, -0.6f, 0.8f), Quaternion(35f, 0f, 0f))
+
+/** Where the top edge of the controls is. The settings make them longer towards the reader. */
+private val CONTROLS_TOP = Pose(Vector3(0f, -0.48f, 0.88f), Quaternion(35f, 0f, 0f))
+private val CONTROLS_POSE = CONTROLS_TOP * Pose(Vector3(0f, -CONTROLS_HEIGHT_METERS / 2, 0f))
 
 private const val NOT_TRACKED = 1e-4f
-private const val SWIPE_DISTANCE = 0.1f
+
+/** In page widths, and page widths per second. Letting go after either of them turns the page. */
+private const val SWIPE_DISTANCE = 0.2f
+private const val SWIPE_SPEED = 0.8f
+
+/** How far a page gives way where there is nothing to turn to. */
+private const val END_RESISTANCE = 0.25f
+
+private const val TURN_MILLIS = 260L
+private const val FADE_MILLIS = 200L
+
+/** How fast the page follows a change of its size or place, per second. */
+private const val FOLLOW_RATE = 10f
+private const val CLOSE_ENOUGH = 0.001f
 private const val ZOOM_STEP = 1.25f
 private const val ZOOM_PER_SECOND = 2.5f
 private const val SMALLEST_SPAN = 0.02f
+
+/** How much two hands have to move apart or together before that zooms, so that pressing with both does not. */
+private const val SPAN_TOLERANCE = 0.12f
 
 /** In page widths: most of the view at once, and a comfortable speed for reading along. */
 private const val STRIP_STEP = STRIP_VIEW_HEIGHT * 0.8f
@@ -102,14 +133,25 @@ abstract class ReadingRoom : AppSystemActivity() {
     protected abstract fun openWindow()
 
     private val scope = MainScope()
-    private val origin = MutableStateFlow<Pose?>(null)
-    private val shown = MutableStateFlow<Pair<PageBoard, Picture>?>(null)
-    private val _zoom = MutableStateFlow(Zoom())
-    protected val zoom: StateFlow<Zoom> = _zoom.asStateFlow()
+    private val frame = MutableStateFlow<Frame?>(null)
+    private val zoom = MutableStateFlow(Zoom())
 
     private var reader: ReaderModel? = null
     private var strip: StripScroller? = null
     private var pointer: PagePointer? = null
+
+    /** What lies on a side of the visible pages, or null when nothing does or it is not loaded yet. */
+    private var picturesBeside: (Side) -> Picture? = { null }
+
+    /** The side the next picture slides in from. */
+    private var arrivesFrom: Side? = null
+    private val scrolling = Glide()
+    private val zooming = Glide()
+    private var slide: Animator? = null
+    private var zoomChange: Animator? = null
+    private var controlsFade: Animator? = null
+    private var controlsPanel: PanelSceneObject? = null
+    private var controlsAlpha = 1f
     private var needsPlacing = true
     private var isLeaving = false
     private var board: PageBoard? = null
@@ -129,8 +171,10 @@ abstract class ReadingRoom : AppSystemActivity() {
                 UIPanelSettings(
                     shape = QuadShapeOptions(CONTROLS_WIDTH_METERS, CONTROLS_HEIGHT_METERS),
                     display = DpPerMeterDisplayOptions(DP_PER_METER),
+                    style = PanelStyleOptions(themeResourceId = R.style.Panel),
                 )
             },
+            panelSetupWithComposeView = { _, panel, _ -> controlsPanel = panel },
         ),
     )
 
@@ -153,9 +197,15 @@ abstract class ReadingRoom : AppSystemActivity() {
                 if (opened == null) leave() else showPages(opened)
             }
         }
-        scope.launch { combine(origin.filterNotNull(), room, shown, ::Triple).collect { place(it.first, it.second) } }
+        scope.launch {
+            room.map { it.background }
+                .distinctUntilChanged()
+                .collect { scene.enablePassthrough(it == Background.Passthrough) }
+        }
         scope.launch(Dispatchers.Default) {
-            combine(shown.filterNotNull(), _zoom, ::Pair).collectLatest { (page, zoom) -> page.first.draw(page.second, zoom) }
+            combine(frame.filterNotNull(), zoom, ::Pair)
+                .conflate()
+                .collect { (frame, zoom) -> frame.board.draw(frame, zoom) }
         }
     }
 
@@ -173,6 +223,7 @@ abstract class ReadingRoom : AppSystemActivity() {
         if (isLeaving) return
         isLeaving = true
         scope.cancel()
+        listOf(slide, zoomChange, controlsFade).forEach { it?.cancel() }
         // Finishing with panels still in the scene can crash, or keep the window from opening.
         board?.destroy()
         board = null
@@ -181,35 +232,100 @@ abstract class ReadingRoom : AppSystemActivity() {
     }
 
     /** Zooms in for positive [steps], towards the middle of what is in view. */
-    protected fun zoomBy(steps: Int) = _zoom.update { it.by(ZOOM_STEP.pow(steps), 0.5f, 0.5f) }
+    protected fun zoomBy(steps: Int) {
+        val start = zoom.value
+        zoomChange?.cancel()
+        zoomChange = animate(0f, 1f, FADE_MILLIS, { zoom.value = start.by(ZOOM_STEP.pow(steps * it), 0.5f, 0.5f) })
+    }
 
-    /** Puts the room in front of the reader. The head pose stays at zero until tracking starts. */
+    /**
+     * Puts the room in front of the reader, and moves the page smoothly to the size and place they choose. The head pose
+     * stays at zero until tracking starts.
+     */
     private inner class PlacementSystem : SystemBase() {
+        private var origin: Pose? = null
+        private var height = 0f
+        private var distance = 0f
+        private var tilt = 0f
+        private var placed: PageBoard? = null
+        private var lastMillis = SystemClock.uptimeMillis()
+
         override fun execute() {
-            if (!needsPlacing) return
+            if (isLeaving) return
+            val now = SystemClock.uptimeMillis()
+            val part = approach(FOLLOW_RATE, (now - lastMillis) / 1000f)
+            lastMillis = now
+            val hasNewOrigin = needsPlacing && findOrigin()
+            val origin = origin ?: return
+            if (hasNewOrigin) controls?.setComponents(listOf(Transform(origin * CONTROLS_POSE), Visible(showsControls)))
+
+            val target = room.value
+            val isFirst = height == 0f
+            fun follow(from: Float, to: Float) = if (isFirst || abs(to - from) < CLOSE_ENOUGH) to else from + (to - from) * part
+            val newHeight = follow(height, target.heightCm / 100f)
+            val newDistance = follow(distance, target.distanceCm / 100f)
+            val newTilt = follow(tilt, target.tiltDegrees.toFloat())
+            val board = board ?: return
+            val hasMoved = newHeight != height || newDistance != distance || newTilt != tilt
+            if (!hasMoved && !hasNewOrigin && board === placed) return
+
+            height = newHeight
+            distance = newDistance
+            tilt = newTilt
+            placed = board
+            // A panel shows its back to where it looks, so one that looks the same way as the reader faces them.
+            val pose = origin * Pose(Vector3(0f, 0f, distance), Quaternion(-tilt, 0f, 0f))
+            board.entity.setComponents(listOf(Transform(pose), Scale(Vector3(height)), Visible(true)))
+        }
+
+        private fun findOrigin(): Boolean {
             val head = scene.getViewerPose()
-            if (head.isApproximatelyEqual(Pose(), NOT_TRACKED, NOT_TRACKED)) return
+            if (head.isApproximatelyEqual(Pose(), NOT_TRACKED, NOT_TRACKED)) return false
             needsPlacing = false
-            origin.value = head.removePitchAndRoll()
+            origin = head.removePitchAndRoll()
+
+            return true
         }
     }
 
-    private fun place(origin: Pose, room: RoomSettings) {
-        scene.enablePassthrough(room.background == Background.Passthrough)
-        controls?.setComponents(listOf(Transform(origin * CONTROLS_POSE), Visible(showsControls)))
-        board?.entity?.setComponents(
-            listOf(Transform(pagePose(origin, room)), Scale(Vector3(room.heightCm / 100f)), Visible(true)),
+    private fun showControls(isVisible: Boolean) {
+        if (isVisible == showsControls) return
+        showsControls = isVisible
+        if (isVisible) controls?.setComponent(Visible(true))
+        controlsFade?.cancel()
+        controlsFade = animate(
+            from = controlsAlpha,
+            to = if (isVisible) 1f else 0f,
+            millis = FADE_MILLIS,
+            step = {
+                controlsAlpha = it
+                controlsPanel?.layer?.setColorScaleBias(Vector4(it), Vector4(0f))
+            },
+            onEnd = { if (!isVisible) controls?.setComponent(Visible(false)) },
         )
     }
 
-    /** A panel shows its back to where it looks, so one that looks the same way as the reader faces them. */
-    private fun pagePose(origin: Pose, room: RoomSettings): Pose =
-        origin * Pose(Vector3(0f, 0f, room.distanceCm / 100f), Quaternion(-room.tiltDegrees.toFloat(), 0f, 0f))
+    /** [onEnd] is left out when the animation is cancelled. */
+    private fun animate(from: Float, to: Float, millis: Long, step: (Float) -> Unit, onEnd: () -> Unit = {}): Animator =
+        ValueAnimator.ofFloat(from, to).apply {
+            duration = millis
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { step(it.animatedValue as Float) }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    private var isCancelled = false
 
-    private fun showControls(isVisible: Boolean) {
-        showsControls = isVisible
-        controls?.setComponent(Visible(isVisible))
-    }
+                    override fun onAnimationCancel(animation: Animator) {
+                        isCancelled = true
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!isCancelled) onEnd()
+                    }
+                },
+            )
+            start()
+        }
 
     private suspend fun showPages(reader: ReaderModel) = coroutineScope {
         val bitmaps = PageBitmaps(reader.server, this)
@@ -224,19 +340,28 @@ abstract class ReadingRoom : AppSystemActivity() {
             val nearby = NEARBY.flatMap { state.spreads.getOrElse(state.position + it) { emptyList() } }
             bitmaps.keep(nearby.map { state.pages[it] })
 
-            val pages = state.fromLeft().map { page ->
+            val pages = state.fromLeft(state.visible).map { page ->
                 val bitmap = bitmaps.get(state.pages[page]) ?: failedPage(page)
                 reader.measured(page, bitmap.width, bitmap.height)
                 bitmap
             }
-            _zoom.value = Zoom()
+            picturesBeside = { side ->
+                val position = state.position + if (state.isForward(side)) 1 else -1
+                val beside = state.spreads.getOrNull(position)?.let(state::fromLeft).orEmpty()
+                val ready = beside.mapNotNull { bitmaps.ready(state.pages[it]) }
+                if (ready.isNotEmpty() && ready.size == beside.size) Spread(ready) else null
+            }
+            zoomChange?.cancel()
+            zoom.value = Zoom()
             show(Spread(pages))
         }
     }
 
     /** Runs until the reader leaves the strip. */
     private suspend fun showStrip(reader: ReaderModel, state: ReaderState, bitmaps: PageBitmaps): Nothing = coroutineScope {
-        _zoom.value = Zoom()
+        zoom.value = Zoom()
+        arrivesFrom = null
+        scrolling.stop()
         strip = StripScroller(
             pages = state.pages,
             start = StripPosition(state.page, reader.pageOffset),
@@ -252,8 +377,18 @@ abstract class ReadingRoom : AppSystemActivity() {
 
     private fun show(picture: Picture) {
         val current = board
-        if (current != null && current.width == picture.width && current.height == picture.height) {
-            shown.value = current to picture
+        val side = arrivesFrom
+        arrivesFrom = null
+        slide?.cancel()
+        if (current != null && current.fits(picture)) {
+            val before = frame.value
+            if (side == null || before == null) {
+                frame.value = Frame(current, picture)
+            } else {
+                // Goes on from where the hand let go of the last page.
+                val start = (before.offset + if (side == Side.Left) -1 else 1).coerceIn(-1f, 1f)
+                slideHome(Frame(current, picture, start, neighbour = before.picture))
+            }
             return
         }
 
@@ -261,8 +396,43 @@ abstract class ReadingRoom : AppSystemActivity() {
         registerPanel(pagePanel(next, picture, replaces = current))
         next.entity = Entity.create(Panel(R.id.page_panel), Transform(), Scale(Vector3(1f)), Visible(false))
         board = next
-        shown.value = next to picture
+        frame.value = Frame(next, picture)
     }
+
+    private fun slideHome(from: Frame) {
+        slide?.cancel()
+        slide = animate(
+            from = from.offset,
+            to = 0f,
+            millis = TURN_MILLIS,
+            step = { frame.value = from.copy(offset = it) },
+            onEnd = { frame.value = Frame(from.board, from.picture) },
+        )
+    }
+
+    /** Moves the page along with the hand, and lets what is next to it come into view. */
+    private fun dragPage(x: Float) {
+        val current = frame.value ?: return
+        slide?.cancel()
+        val offset = (current.offset + x).coerceIn(-1f, 1f)
+        val beside = picturesBeside(sideOf(offset))
+        frame.value = current.copy(
+            offset = if (beside == null) (current.offset + x * END_RESISTANCE).coerceIn(-1f, 1f) else offset,
+            neighbour = beside,
+        )
+    }
+
+    private fun releasePage(speed: Float) {
+        val current = frame.value ?: return
+        if (current.offset == 0f) return
+        val isFar = abs(current.offset) > SWIPE_DISTANCE
+        val isFast = abs(speed) > SWIPE_SPEED && sign(speed) == sign(current.offset)
+        val hasTurned = (isFar || isFast) && turn(sideOf(current.offset))
+        if (!hasTurned) slideHome(current)
+    }
+
+    /** Dragging the page to the right brings in what lies on the left. */
+    private fun sideOf(offset: Float) = if (offset > 0) Side.Left else Side.Right
 
     /** The old page stays up until the new one is drawn, so nothing flashes in between. */
     private fun pagePanel(board: PageBoard, picture: Picture, replaces: PageBoard?) = VideoSurfacePanelRegistration(
@@ -270,8 +440,8 @@ abstract class ReadingRoom : AppSystemActivity() {
         surfaceConsumer = { _, surface ->
             board.attach(surface)
             // The reader may have turned on to a page of the same size while this panel was being made.
-            val newest = shown.value?.takeIf { it.first === board }?.second
-            board.draw(newest ?: picture, _zoom.value)
+            val newest = frame.value?.takeIf { it.board === board }
+            board.draw(newest ?: Frame(board, picture), zoom.value)
             replaces?.destroy()
         },
         settingsCreator = {
@@ -298,11 +468,18 @@ abstract class ReadingRoom : AppSystemActivity() {
         },
         onDrag = { x, y ->
             val strip = strip
-            if (strip != null) strip.scroll(-y * STRIP_VIEW_HEIGHT) else _zoom.update { it.drag(x, y) }
+            when {
+                strip != null -> {
+                    scrolling.stop()
+                    strip.scroll(-y * STRIP_VIEW_HEIGHT)
+                }
+
+                zoom.value.scale > 1f -> zoom.update { it.drag(x, y) }
+                else -> dragPage(x)
+            }
         },
-        onSwipe = { x ->
-            // Dragging the page to the right brings in what lies on the left. A zoomed page only moves.
-            if (strip == null && _zoom.value.scale == 1f && abs(x) > SWIPE_DISTANCE) turn(if (x > 0) Side.Left else Side.Right)
+        onRelease = { speed ->
+            if (strip != null) scrolling.fling(-speed.y * STRIP_VIEW_HEIGHT) else releasePage(speed.x)
         },
     )
 
@@ -317,15 +494,29 @@ abstract class ReadingRoom : AppSystemActivity() {
     }
 
     /** Turning past either end brings the controls up, so it does not look as if the input was lost. */
-    private fun turn(side: Side) {
-        val reader = reader ?: return
+    private fun turn(side: Side): Boolean {
+        val reader = reader ?: return false
         val strip = strip
+        val isForward = reader.state.value.isForward(side)
         val hasTurned = when {
-            strip == null -> reader.turnTowards(side)
-            reader.state.value.isForward(side) -> strip.scroll(STRIP_STEP) || reader.next()
-            else -> strip.scroll(-STRIP_STEP)
+            strip == null -> {
+                arrivesFrom = side
+                reader.turnTowards(side)
+            }
+
+            strip.canScroll(isDown = isForward) -> {
+                scrolling.travel(if (isForward) STRIP_STEP else -STRIP_STEP)
+                true
+            }
+
+            else -> isForward && reader.next()
         }
-        if (!hasTurned) showControls(true)
+        if (!hasTurned) {
+            arrivesFrom = null
+            showControls(true)
+        }
+
+        return hasTurned
     }
 
     /**
@@ -333,7 +524,9 @@ abstract class ReadingRoom : AppSystemActivity() {
      * as the stick is held. Pinching or pulling both triggers and moving the hands apart zooms too.
      */
     private inner class ControllerSystem : SystemBase() {
+        private val stickZoom = StickZoom()
         private var lastSpan: Float? = null
+        private var isSpreading = false
         private var lastMillis = SystemClock.uptimeMillis()
 
         override fun execute() {
@@ -347,19 +540,29 @@ abstract class ReadingRoom : AppSystemActivity() {
                 .filter { it.isLocal() && it.getComponent<Controller>().isActive }
                 .toList()
             zoomWithBothHands(controllers)
+            var down = 0f
+            var isSideways = false
             controllers.map { it.getComponent<Controller>() }.forEach { controller ->
                 val held = controller.buttonState
                 val pushed = held and controller.changedButtons
                 if (pushed and LEFT != 0) turn(Side.Left)
                 if (pushed and RIGHT != 0) turn(Side.Right)
-                if (held and UP != 0) push(-seconds)
-                if (held and DOWN != 0) push(seconds)
+                if (held and (LEFT or RIGHT) != 0) isSideways = true
+                if (held and UP != 0) down = -1f
+                if (held and DOWN != 0) down = 1f
             }
+            push(down, isSideways, seconds)
         }
 
-        private fun push(down: Float) {
+        private fun push(down: Float, isSideways: Boolean, seconds: Float) {
             val strip = strip
-            if (strip != null) strip.scroll(down * STRIP_PER_SECOND) else zoom(ZOOM_PER_SECOND.pow(-down))
+            if (strip != null) {
+                val distance = scrolling.step(seconds, down * STRIP_PER_SECOND)
+                if (distance != 0f && !strip.scroll(distance)) scrolling.stop()
+            } else {
+                val power = zooming.step(seconds, stickZoom.step(isSideways, -down, seconds))
+                if (power != 0f) zoom(ZOOM_PER_SECOND.pow(power))
+            }
         }
 
         private fun zoomWithBothHands(controllers: List<Entity>) {
@@ -368,19 +571,31 @@ abstract class ReadingRoom : AppSystemActivity() {
                 .mapNotNull { it.tryGetComponent<Transform>()?.transform?.t }
             if (hands.size != 2 || strip != null) {
                 lastSpan = null
+                isSpreading = false
                 return
             }
 
             // The first hand pressed on the page before the second one joined.
             pointer?.cancel()
             val span = (hands[0] - hands[1]).length().coerceAtLeast(SMALLEST_SPAN)
-            lastSpan?.let { zoom(span / it) }
-            lastSpan = span
+            val last = lastSpan
+            when {
+                last == null -> lastSpan = span
+                isSpreading -> {
+                    zoom(span / last)
+                    lastSpan = span
+                }
+
+                abs(span / last - 1) > SPAN_TOLERANCE -> {
+                    isSpreading = true
+                    lastSpan = span
+                }
+            }
         }
 
         private fun zoom(factor: Float) {
             val spot = pointedAt ?: Spot(0.5f, 0.5f)
-            _zoom.update { it.by(factor, spot.x, spot.y) }
+            zoom.update { it.by(factor, spot.x, spot.y) }
         }
     }
 
@@ -411,9 +626,9 @@ private val GRIP =
 
 /** Scrolling a webtoon does not show anything else, only another part of it. */
 private fun ReaderState.whatIsShown(): List<Any> =
-    if (isWebtoon) listOf(settings.layout, pages) else listOf(settings, visible, pages)
+    if (isWebtoon) listOf(settings.layout, pages, jumps) else listOf(settings, visible, pages)
 
-private fun ReaderState.fromLeft(): List<Int> = when (settings.direction) {
-    ReadingDirection.RightToLeft -> visible.reversed()
-    ReadingDirection.LeftToRight -> visible
+private fun ReaderState.fromLeft(spread: List<Int>): List<Int> = when (settings.direction) {
+    ReadingDirection.RightToLeft -> spread.reversed()
+    ReadingDirection.LeftToRight -> spread
 }

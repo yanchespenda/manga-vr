@@ -7,7 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import app.mangavr.core.Screen
+import app.mangavr.core.canGoBack
 import app.mangavr.ui.MangaVrApp
 
 class PanelActivity : ComponentActivity() {
@@ -16,13 +16,7 @@ class PanelActivity : ComponentActivity() {
         val model = (application as MangaVrApplication).model
         setContent {
             val screen by model.screen.collectAsState()
-            val current = screen
-            val canGoBack = when (current) {
-                Screen.Starting, is Screen.Library -> false
-                is Screen.Connect -> current.canGoBack
-                is Screen.Manga, is Screen.Reader -> true
-            }
-            BackHandler(canGoBack) { model.back() }
+            BackHandler(screen.canGoBack) { model.back() }
             MangaVrApp(model, onImmersive = ::openImmersive)
         }
     }

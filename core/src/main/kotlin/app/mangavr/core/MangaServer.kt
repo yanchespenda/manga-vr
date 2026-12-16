@@ -6,8 +6,11 @@ import java.io.IOException
 interface MangaServer {
     suspend fun categories(): List<Category>
 
-    /** Manga in [category], sorted by title. */
-    suspend fun library(category: Category, offset: Int, limit: Int): LibraryPage
+    /** Everything in [category], in no particular order. */
+    suspend fun library(category: Category): List<LibraryManga>
+
+    /** Changes how [category] is sorted and filtered to [options], for every device that uses this server. */
+    suspend fun saveOptions(category: Category, options: LibraryOptions)
 
     /** Manga in any category whose title contains [title], ignoring case, sorted by title. */
     suspend fun search(title: String, offset: Int, limit: Int): LibraryPage
@@ -15,9 +18,38 @@ interface MangaServer {
     /** Manga in the library that were read last and still have unread chapters, the latest first. */
     suspend fun recentlyRead(): List<MangaSummary>
 
+    /** Chapters of manga in the library, the ones the server found last first. */
+    suspend fun updates(offset: Int, limit: Int): ChapterPage
+
+    /** Chapters that were opened, the latest first. */
+    suspend fun history(offset: Int, limit: Int): ChapterPage
+
+    /** Starts looking for new chapters of everything in the library. Does not wait for the end. */
+    suspend fun startLibraryUpdate()
+
+    suspend fun isUpdatingLibrary(): Boolean
+
+    /** The sources the web interface shows too, by the languages chosen there. Sorted by name. */
+    suspend fun sources(): List<Source>
+
+    /** [page] counts from 1. Asks the website behind the source, so it can be slow. */
+    suspend fun sourceManga(source: Source, listing: SourceListing, page: Int): SourcePage
+
+    /** Asks the source which filters it has. */
+    suspend fun sourceFilters(source: Source): SourceFilters
+
+    /** Keeps [search], in place of an earlier one with that name. Returns every saved search. */
+    suspend fun saveSearch(source: Source, search: SavedSearch): List<SavedSearch>
+
+    /** Returns the saved searches that are left. */
+    suspend fun deleteSearch(source: Source, name: String): List<SavedSearch>
+
+    suspend fun setInLibrary(mangaId: Int, isInLibrary: Boolean)
+
+    /** The server asks the source first for a manga it has only seen in a list. */
     suspend fun manga(mangaId: Int): MangaDetails
 
-    /** Chapters in reading order, first chapter first. */
+    /** Chapters in the order of the source, first chapter first. The server asks the source when it has none. */
     suspend fun chapters(mangaId: Int): List<Chapter>
 
     /** Opens a chapter and returns the path of each page, for [page]. The server may have to ask the source first. */

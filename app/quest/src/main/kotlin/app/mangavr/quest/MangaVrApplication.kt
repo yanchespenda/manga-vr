@@ -3,6 +3,7 @@ package app.mangavr.quest
 import android.app.Application
 import app.mangavr.core.AppModel
 import app.mangavr.infra.DataStoreReadingStore
+import app.mangavr.infra.DataStoreRoomStore
 import app.mangavr.infra.DataStoreServerStore
 import app.mangavr.infra.LanServerFinder
 import app.mangavr.infra.Suwayomi
@@ -19,6 +20,7 @@ class MangaVrApplication : Application() {
             connector = suwayomi,
             store = DataStoreServerStore(File(filesDir, "server.preferences_pb")),
             readingStore = DataStoreReadingStore(File(filesDir, "reading.preferences_pb")),
+            roomStore = DataStoreRoomStore(File(filesDir, "room.preferences_pb")),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             openServer = suwayomi::open,
         )

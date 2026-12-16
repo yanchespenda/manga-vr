@@ -6,13 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,33 +19,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.mangavr.core.ServerException
 
-/** Smallest height of anything that can be pressed: pointing from a distance is less exact than touch. */
-internal val TargetHeight = 56.dp
-
-@Composable
-internal fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Button(onClick, modifier.heightIn(min = TargetHeight), enabled) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-@Composable
-internal fun SideButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    OutlinedButton(onClick, modifier.heightIn(min = TargetHeight), enabled) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
 @Composable
 internal fun Loading() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    Box(Modifier.fillMaxSize().padding(Space.Edge), contentAlignment = Alignment.Center) { Spinner(40.dp) }
 }
 
 @Composable
 internal fun Message(text: String, buttons: @Composable RowScope.() -> Unit = {}) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+        modifier = Modifier.fillMaxSize().padding(Space.Edge),
+        verticalArrangement = Arrangement.spacedBy(Space.Large, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -57,7 +37,7 @@ internal fun Message(text: String, buttons: @Composable RowScope.() -> Unit = {}
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 640.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), content = buttons)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.Medium), content = buttons)
     }
 }
 
@@ -67,6 +47,19 @@ internal fun ErrorMessage(error: ServerException, onRetry: () -> Unit, onChangeS
     Message(error.describe()) {
         MainButton(stringResource(R.string.try_again), onRetry)
         SideButton(stringResource(R.string.change_server), onChangeServer)
+    }
+}
+
+/** An error next to content that is still there. */
+@Composable
+internal fun ErrorLine(error: ServerException, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Space.Medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(error.describe(), Modifier.weight(1f, fill = false), color = Palette.Danger)
+        if (onRetry != null) SideButton(stringResource(R.string.try_again), onRetry)
     }
 }
 

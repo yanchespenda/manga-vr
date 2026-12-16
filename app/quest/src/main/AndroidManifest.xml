@@ -33,8 +33,10 @@
 
         <activity
             android:name=".PanelActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|keyboardHidden|keyboard|navigation|uiMode"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:theme="@style/Window">
             <layout
                 android:defaultWidth="1024dp"
                 android:defaultHeight="640dp"

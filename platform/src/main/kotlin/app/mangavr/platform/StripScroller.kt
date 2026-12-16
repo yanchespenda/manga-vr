@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 
 private const val PAGES_AHEAD = 3
 private const val PAGES_BEHIND = 1
+private const val SMALL_STEP = 0.01f
 
 /**
  * A webtoon in the reading room: keeps only the pages around the view in memory. A page counts as one view high until
@@ -48,6 +49,8 @@ internal class StripScroller(
 
         return true
     }
+
+    fun canScroll(isDown: Boolean): Boolean = strip.move(position, if (isDown) SMALL_STEP else -SMALL_STEP) != position
 
     private fun report() {
         val isAtEnd = pages.lastIndex in loaded && strip.isAtEnd(position)

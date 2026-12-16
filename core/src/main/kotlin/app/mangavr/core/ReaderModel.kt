@@ -19,6 +19,8 @@ data class ReaderState(
     val widePages: Set<Int> = emptySet(),
     val isLoading: Boolean = true,
     val error: ServerException? = null,
+    /** Grows each time the user jumps to a page, so that a webtoon knows it has to scroll there. */
+    val jumps: Int = 0,
 ) {
     val spreads: List<List<Int>> = spreads(pages.size, settings.layout, widePages)
     val position: Int = spreads.indexOfFirst { page in it }
@@ -102,6 +104,15 @@ class ReaderModel internal constructor(
     }
 
     fun previous(): Boolean = turn(-1)
+
+    /** Goes straight to [page], for example because the page was swiped in or picked on the slider. */
+    fun goTo(page: Int) {
+        val current = state.value
+        if (page !in current.pages.indices || (page in current.visible && !current.isWebtoon)) return
+        pageOffset = 0f
+        _state.update { it.copy(page = page, jumps = it.jumps + 1) }
+        report()
+    }
 
     private fun turn(step: Int): Boolean {
         val target = state.value.run { spreads.getOrNull(position + step) } ?: return false

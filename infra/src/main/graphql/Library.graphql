@@ -1,59 +1,118 @@
+fragment MangaFields on MangaType {
+  id
+  title
+  thumbnailUrl
+  unreadCount
+  inLibrary
+}
+
+fragment MangaDetails on MangaType {
+  id
+  title
+  author
+  artist
+  description
+  genre
+  status
+  thumbnailUrl
+  unreadCount
+  inLibrary
+  initialized
+}
+
+fragment ChapterFields on ChapterType {
+  id
+  name
+  chapterNumber
+  scanlator
+  isRead
+  lastPageRead
+  pageCount
+}
+
 query Categories {
   categories(order: [{ by: ORDER, byType: ASC }]) {
     nodes {
       id
       name
       isDefaultCategory
+      meta {
+        key
+        value
+      }
+    }
+  }
+}
+
+mutation SaveCategorySettings($categoryId: Int!, $settings: [MetaInput!]!) {
+  setCategoryMetas(input: { items: [{ categoryIds: [$categoryId], metas: $settings }] }) {
+    metas {
+      key
     }
   }
 }
 
 # The default category matches no categoryId; its manga are the ones without any category.
-query Library($categoryId: Int, $withoutCategory: Boolean, $title: String, $offset: Int!, $limit: Int!) {
+query Library($categoryId: Int, $withoutCategory: Boolean) {
   mangas(
     filter: {
       inLibrary: { equalTo: true }
       categoryId: { equalTo: $categoryId, isNull: $withoutCategory }
-      title: { includesInsensitive: $title }
     }
+  ) {
+    nodes {
+      ...MangaFields
+      status
+      sourceId
+      inLibraryAt
+      downloadCount
+      bookmarkCount
+      hasDuplicateChapters
+      chapters {
+        totalCount
+      }
+      trackRecords {
+        nodes {
+          trackerId
+        }
+      }
+      lastReadChapter {
+        lastReadAt
+      }
+      latestFetchedChapter {
+        fetchedAt
+      }
+      latestUploadedChapter {
+        uploadDate
+      }
+    }
+  }
+}
+
+query SearchLibrary($title: String!, $offset: Int!, $limit: Int!) {
+  mangas(
+    filter: { inLibrary: { equalTo: true }, title: { includesInsensitive: $title } }
     order: [{ by: TITLE, byType: ASC }, { by: ID, byType: ASC }]
     offset: $offset
     first: $limit
   ) {
     totalCount
     nodes {
-      id
-      title
-      thumbnailUrl
-      unreadCount
+      ...MangaFields
     }
   }
 }
 
 query Manga($id: Int!) {
   manga(id: $id) {
-    id
-    title
-    author
-    artist
-    description
-    genre
-    status
-    thumbnailUrl
-    unreadCount
+    ...MangaDetails
   }
 }
 
 query Chapters($mangaId: Int!) {
   chapters(condition: { mangaId: $mangaId }, order: [{ by: SOURCE_ORDER, byType: ASC }]) {
     nodes {
-      id
-      name
-      chapterNumber
-      scanlator
-      isRead
-      lastPageRead
-      pageCount
+      ...ChapterFields
     }
   }
 }
@@ -67,11 +126,70 @@ query RecentlyRead($limit: Int!) {
   ) {
     nodes {
       manga {
-        id
-        title
-        thumbnailUrl
-        unreadCount
+        ...MangaFields
       }
+    }
+  }
+}
+
+query Updates($offset: Int!, $limit: Int!) {
+  chapters(
+    filter: { inLibrary: { equalTo: true } }
+    order: [{ by: FETCHED_AT, byType: DESC }, { by: SOURCE_ORDER, byType: DESC }]
+    offset: $offset
+    first: $limit
+  ) {
+    totalCount
+    nodes {
+      ...ChapterFields
+      fetchedAt
+      manga {
+        ...MangaFields
+      }
+    }
+  }
+}
+
+query History($offset: Int!, $limit: Int!) {
+  chapters(
+    filter: { lastReadAt: { greaterThan: "0" } }
+    order: [{ by: LAST_READ_AT, byType: DESC }, { by: SOURCE_ORDER, byType: DESC }]
+    offset: $offset
+    first: $limit
+  ) {
+    totalCount
+    nodes {
+      ...ChapterFields
+      lastReadAt
+      manga {
+        ...MangaFields
+      }
+    }
+  }
+}
+
+mutation UpdateLibrary {
+  updateLibrary(input: {}) {
+    updateStatus {
+      jobsInfo {
+        isRunning
+      }
+    }
+  }
+}
+
+query LibraryUpdateStatus {
+  libraryUpdateStatus {
+    jobsInfo {
+      isRunning
+    }
+  }
+}
+
+mutation SetInLibrary($id: Int!, $inLibrary: Boolean!) {
+  updateManga(input: { id: $id, patch: { inLibrary: $inLibrary } }) {
+    manga {
+      id
     }
   }
 }

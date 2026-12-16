@@ -2,12 +2,6 @@ package app.mangavr.core
 
 enum class Background { Dark, Passthrough }
 
-private const val LENGTH_STEP_CM = 10
-private const val TILT_STEP_DEGREES = 5
-private val HEIGHTS_CM = 60..250
-private val DISTANCES_CM = 80..300
-private val TILTS_DEGREES = -45..45
-
 /** How the page hangs in the reading room. A positive [tiltDegrees] leans its top away from the reader. */
 data class RoomSettings(
     val heightCm: Int = 100,
@@ -15,11 +9,18 @@ data class RoomSettings(
     val tiltDegrees: Int = 0,
     val background: Background = Background.Dark,
 ) {
-    fun resize(steps: Int) = copy(heightCm = (heightCm + steps * LENGTH_STEP_CM).coerceIn(HEIGHTS_CM))
+    companion object {
+        val HEIGHTS_CM = 60..250
+        val DISTANCES_CM = 80..300
+        val TILTS_DEGREES = -45..45
+    }
+}
 
-    fun move(steps: Int) = copy(distanceCm = (distanceCm + steps * LENGTH_STEP_CM).coerceIn(DISTANCES_CM))
+interface RoomStore {
+    /** Null until something was saved. */
+    suspend fun load(): RoomSettings?
 
-    fun tilt(steps: Int) = copy(tiltDegrees = (tiltDegrees + steps * TILT_STEP_DEGREES).coerceIn(TILTS_DEGREES))
+    suspend fun save(settings: RoomSettings)
 }
 
 private const val MAX_ZOOM = 4f

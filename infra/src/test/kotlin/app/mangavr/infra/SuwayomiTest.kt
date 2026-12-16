@@ -2,13 +2,21 @@ package app.mangavr.infra
 
 import app.mangavr.core.Category
 import app.mangavr.core.ConnectResult
-import app.mangavr.core.LibraryPage
+import app.mangavr.core.FilterState
+import app.mangavr.core.LibraryManga
+import app.mangavr.core.LibraryOptions
+import app.mangavr.core.LibrarySort
 import app.mangavr.core.Login
 import app.mangavr.core.MangaStatus
 import app.mangavr.core.MangaSummary
+import app.mangavr.core.SavedSearch
 import app.mangavr.core.Server
 import app.mangavr.core.ServerException
 import app.mangavr.core.ServerInfo
+import app.mangavr.core.Source
+import app.mangavr.core.SourceFilter
+import app.mangavr.core.SourceFilters
+import app.mangavr.core.SourceListing
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -30,6 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -114,41 +123,74 @@ class SuwayomiTest {
     }
 
     @Test
-    fun `reads categories`() = runBlocking {
+    fun `reads categories with the options of the web interface`() = runBlocking {
         web.enqueue(
             json(
                 """{"data":{"categories":{"nodes":[
-                    {"id":0,"name":"Default","isDefaultCategory":true},
-                    {"id":7,"name":"Action","isDefaultCategory":false}]}}}""",
+                    {"id":0,"name":"Default","isDefaultCategory":true,"meta":[]},
+                    {"id":7,"name":"Action","isDefaultCategory":false,"meta":[
+                        {"key":"webUI_sortBy","value":"dateAdded"},{"key":"webUI_sortDesc","value":"true"}]}]}}}""",
             ),
         )
 
-        val expected = listOf(Category(0, "Default", isDefault = true), Category(7, "Action", isDefault = false))
+        val options = LibraryOptions(LibrarySort.DateAdded, isDescending = true)
+        val expected = listOf(Category(0, "Default", isDefault = true), Category(7, "Action", isDefault = false, options))
         assertEquals(expected, manga.categories())
     }
 
     @Test
-    fun `reads one part of a category`() = runBlocking {
+    fun `reads a category`() = runBlocking {
         web.enqueue(
             json(
-                """{"data":{"mangas":{"totalCount":723,"nodes":[
-                    {"id":5,"title":"Title","thumbnailUrl":"/api/v1/manga/5/thumbnail","unreadCount":3}]}}}""",
+                """{"data":{"mangas":{"nodes":[
+                    {"id":5,"title":"Title","thumbnailUrl":"/api/v1/manga/5/thumbnail","unreadCount":3,"inLibrary":true,
+                     "status":"COMPLETED","sourceId":"2499283573021220255","inLibraryAt":"1765000000","downloadCount":2,
+                     "bookmarkCount":1,"hasDuplicateChapters":true,"chapters":{"totalCount":9},
+                     "trackRecords":{"nodes":[{"trackerId":4}]},"lastReadChapter":{"lastReadAt":"1765000001"},
+                     "latestFetchedChapter":null,"latestUploadedChapter":{"uploadDate":"1765000002000"},
+                     "__typename":"MangaType"}]}}}""",
             ),
         )
 
-        val page = manga.library(Category(7, "Action", isDefault = false), offset = 50, limit = 1)
-
-        assertEquals(LibraryPage(listOf(MangaSummary(5, "Title", "/api/v1/manga/5/thumbnail", 3)), 723), page)
-        assertContains(sentBody(), """"variables":{"categoryId":7,"offset":50,"limit":1}""")
+        val expected = LibraryManga(
+            summary = MangaSummary(5, "Title", "/api/v1/manga/5/thumbnail", 3),
+            chapterCount = 9,
+            downloadCount = 2,
+            bookmarkCount = 1,
+            hasDuplicates = true,
+            status = MangaStatus.Completed,
+            sourceId = "2499283573021220255",
+            trackers = setOf(4),
+            addedAt = 1_765_000_000,
+            lastReadAt = 1_765_000_001,
+            fetchedAt = 0,
+            uploadedAt = 1_765_000_002_000,
+        )
+        assertEquals(listOf(expected), manga.library(Category(7, "Action", isDefault = false)))
+        assertContains(sentBody(), """"variables":{"categoryId":7}""")
     }
 
     @Test
     fun `asks for manga without a category to fill the default one`() = runBlocking {
-        web.enqueue(json("""{"data":{"mangas":{"totalCount":0,"nodes":[]}}}"""))
+        web.enqueue(json("""{"data":{"mangas":{"nodes":[]}}}"""))
 
-        manga.library(Category(0, "Default", isDefault = true), offset = 0, limit = 50)
+        manga.library(Category(0, "Default", isDefault = true))
 
-        assertContains(sentBody(), """"variables":{"withoutCategory":true,"offset":0,"limit":50}""")
+        assertContains(sentBody(), """"variables":{"withoutCategory":true}""")
+    }
+
+    @Test
+    fun `stores only the options that changed`() = runBlocking {
+        web.enqueue(json("""{"data":{"setCategoryMetas":{"metas":[]}}}"""))
+        val options = LibraryOptions(LibrarySort.DateAdded, isDescending = true)
+        val category = Category(7, "Action", isDefault = false, options)
+
+        manga.saveOptions(category, options)
+        manga.saveOptions(category, options.copy(unread = true))
+
+        assertEquals(1, web.requestCount)
+        val settings = """[{"key":"webUI_hasUnreadChapters","value":"true"}]"""
+        assertContains(sentBody(), """"variables":{"categoryId":7,"settings":$settings}""")
     }
 
     @Test
@@ -165,7 +207,8 @@ class SuwayomiTest {
         web.enqueue(
             json(
                 """{"data":{"manga":{"id":5,"title":"Title","author":"Author","artist":null,"description":null,
-                    "genre":["Drama"],"status":"SOMETHING_NEW","thumbnailUrl":null,"unreadCount":0}}}""",
+                    "genre":["Drama"],"status":"SOMETHING_NEW","thumbnailUrl":null,"unreadCount":0,
+                    "inLibrary":true,"initialized":true,"__typename":"MangaType"}}}""",
             ),
         )
 
@@ -182,8 +225,10 @@ class SuwayomiTest {
         web.enqueue(
             json(
                 """{"data":{"chapters":{"nodes":[
-                    {"id":1,"name":"Ch. 1","chapterNumber":1.0,"scanlator":null,"isRead":true,"lastPageRead":32,"pageCount":33},
-                    {"id":2,"name":"Ch. 1.5","chapterNumber":1.5,"scanlator":"Group","isRead":false,"lastPageRead":0,"pageCount":-1}
+                    {"id":1,"name":"Ch. 1","chapterNumber":1.0,"scanlator":null,"isRead":true,"lastPageRead":32,"pageCount":33,
+                     "__typename":"ChapterType"},
+                    {"id":2,"name":"Ch. 1.5","chapterNumber":1.5,"scanlator":"Group","isRead":false,"lastPageRead":0,"pageCount":-1,
+                     "__typename":"ChapterType"}
                 ]}}}""",
             ),
         )
@@ -301,10 +346,162 @@ class SuwayomiTest {
     @Test
     fun `lists each manga that was read last once, without the finished ones`() = runBlocking {
         fun read(id: Int, unread: Int) =
-            """{"manga":{"id":$id,"title":"Manga $id","thumbnailUrl":null,"unreadCount":$unread}}"""
+            """{"manga":{"id":$id,"title":"Manga $id","thumbnailUrl":null,"unreadCount":$unread,
+                "inLibrary":true,"__typename":"MangaType"}}"""
         val nodes = listOf(read(3, 2), read(1, 0), read(3, 2), read(2, 5)).joinToString()
         web.answer("RecentlyRead" to """{"data":{"chapters":{"nodes":[$nodes]}}}""")
 
         assertEquals(listOf(3, 2), manga.recentlyRead().map { it.id })
+    }
+
+    private val chapterFields =
+        """"id":7,"name":"Ch. 7","chapterNumber":7.0,"scanlator":null,"isRead":false,"lastPageRead":2,"pageCount":20"""
+    private val mangaFields =
+        """"id":5,"title":"Title","thumbnailUrl":null,"unreadCount":3,"inLibrary":false,"__typename":"MangaType""""
+
+    @Test
+    fun `lists new and read chapters with their time`() = runBlocking {
+        fun answer(time: String) =
+            """{"data":{"chapters":{"totalCount":80,"nodes":[
+                {"__typename":"ChapterType",$chapterFields,$time,"manga":{$mangaFields}}]}}}"""
+        web.answer(
+            "Updates" to answer(""""fetchedAt":"1765000000""""),
+            "History" to answer(""""lastReadAt":"1765000001""""),
+        )
+
+        val updates = manga.updates(offset = 0, limit = 50)
+        val history = manga.history(offset = 0, limit = 50)
+
+        assertEquals(80, updates.totalCount)
+        assertEquals("Title", updates.items.single().manga.title)
+        assertEquals(1_765_000_000, updates.items.single().epochSeconds)
+        assertEquals(2, history.items.single().chapter.lastPageRead)
+        assertEquals(1_765_000_001, history.items.single().epochSeconds)
+    }
+
+    @Test
+    fun `starts a library update and asks whether it still runs`() = runBlocking {
+        val status = """{"jobsInfo":{"isRunning":true}}"""
+        web.answer(
+            "UpdateLibrary" to """{"data":{"updateLibrary":{"updateStatus":$status}}}""",
+            "LibraryUpdateStatus" to """{"data":{"libraryUpdateStatus":$status}}""",
+        )
+
+        manga.startLibraryUpdate()
+
+        assertTrue(manga.isUpdatingLibrary())
+    }
+
+    @Test
+    fun `lists sources and searches in one`() = runBlocking {
+        web.enqueue(
+            json(
+                """{"data":{"sources":{"nodes":[
+                    {"id":"2499283573021220255","name":"Site","lang":"en","iconUrl":"/icon","supportsLatest":true,
+                     "contentWarning":"SAFE","meta":[]},
+                    {"id":"2","name":"Site","lang":"af","iconUrl":"/icon","supportsLatest":true,
+                     "contentWarning":"SAFE","meta":[]}]},
+                    "metas":{"nodes":[{"key":"webUI_browseLanguages","value":"[\"en\",\"all\"]"}]}}}""",
+            ),
+        )
+        web.enqueue(json("""{"data":{"fetchSourceManga":{"hasNextPage":true,"mangas":[{$mangaFields}]}}}"""))
+
+        val source = manga.sources().single()
+        val page = manga.sourceManga(source, SourceListing.Search("one"), page = 2)
+
+        assertEquals(Source("2499283573021220255", "Site", "en", "/icon", supportsLatest = true), source)
+        assertTrue(page.hasNext)
+        assertFalse(page.items.single().isInLibrary)
+        web.takeRequest()
+        assertContains(sentBody(), """"variables":{"source":"2499283573021220255","type":"SEARCH","query":"one","filters":[],"page":2}""")
+    }
+
+    private val source = Source("5", "Site", "en", "/icon", supportsLatest = true)
+
+    @Test
+    fun `reads the filters of a source, also in a group inside a group`() = runBlocking {
+        web.enqueue(
+            json(
+                """{"data":{"source":{"meta":[],"filters":[
+                    {"__typename":"HeaderFilter","name":"Note"},
+                    {"__typename":"SortFilter","name":"Sort","values":["New","Old"],"sorted":null},
+                    {"__typename":"GroupFilter","name":"Tags","filters":[
+                        {"__typename":"TriStateFilter","name":"Drama","state":"EXCLUDE"},
+                        {"__typename":"GroupFilter","name":"A","filters":[
+                            {"__typename":"CheckBoxFilter","name":"Action","isOn":true}]}]}]}}}""",
+            ),
+        )
+
+        val tags = listOf(
+            SourceFilter.Field("Drama", FilterState.ThreeWay(false)),
+            SourceFilter.Group("A", listOf(SourceFilter.Field("Action", FilterState.Check(true)))),
+        )
+        val expected = listOf(
+            SourceFilter.Note("Note"),
+            SourceFilter.Field("Sort", FilterState.Sort(null, isAscending = false), listOf("New", "Old")),
+            SourceFilter.Group("Tags", tags),
+        )
+        assertEquals(SourceFilters(expected, saved = emptyList()), manga.sourceFilters(source))
+    }
+
+    @Test
+    fun `searches with filters`() = runBlocking {
+        web.enqueue(json("""{"data":{"fetchSourceManga":{"hasNextPage":false,"mangas":[]}}}"""))
+        val filters = mapOf(
+            listOf(1) to FilterState.Sort(1, isAscending = true),
+            listOf(2, 1, 0) to FilterState.Check(false),
+        )
+
+        manga.sourceManga(source, SourceListing.Search("", filters), page = 1)
+
+        val sort = """{"position":1,"sortState":{"ascending":true,"index":1}}"""
+        val group = """{"groupChange":{"groupChange":{"checkBoxState":false,"position":0},"position":1},"position":2}"""
+        assertContains(sentBody(), """"query":"","filters":[$sort,$group],"page":1}""")
+    }
+
+    @Test
+    fun `saves a search next to the ones another device made`() = runBlocking {
+        val theirs = """{\"Base\":{\"query\":\"one\"}}"""
+        web.enqueue(json("""{"data":{"source":{"meta":[{"key":"webUI_savedSearches","value":"$theirs"}]}}}"""))
+        web.enqueue(json("""{"data":{"setSourceMeta":{"meta":{"key":"webUI_savedSearches"}}}}"""))
+
+        val saved = manga.saveSearch(source, SavedSearch("Mine", "two", emptyMap()))
+
+        assertEquals(listOf("Base" to "one", "Mine" to "two"), saved.map { it.name to it.text })
+        web.takeRequest()
+        assertContains(sentBody(), """\"Base\":{\"query\":\"one\"},\"Mine\"""")
+    }
+
+    @Test
+    fun `asks the source for a manga that was only listed so far`() = runBlocking {
+        fun details(isKnown: Boolean) =
+            """{"manga":{$mangaFields,"author":null,"artist":null,"genre":[],"status":"ONGOING",
+                "description":${if (isKnown) "\"Story\"" else "null"},"initialized":$isKnown}}"""
+        web.answer(
+            "Manga" to """{"data":${details(isKnown = false)}}""",
+            "FetchManga" to """{"data":{"fetchMangaAndChapters":${details(isKnown = true)}}}""",
+        )
+
+        assertEquals("Story", manga.manga(5).description)
+    }
+
+    @Test
+    fun `asks the source for chapters when the server has none`() = runBlocking {
+        web.enqueue(json("""{"data":{"chapters":{"nodes":[]}}}"""))
+        web.enqueue(json("""{"data":{"fetchMangaAndChapters":null}}"""))
+        web.enqueue(json("""{"data":{"chapters":{"nodes":[{"__typename":"ChapterType",$chapterFields}]}}}"""))
+
+        assertEquals(listOf(7), manga.chapters(5).map { it.id })
+        web.takeRequest()
+        assertContains(sentBody(), """"variables":{"id":5,"fetchManga":false,"fetchChapters":true}""")
+    }
+
+    @Test
+    fun `adds a manga to the library`() = runBlocking {
+        web.enqueue(json("""{"data":{"updateManga":{"manga":{"id":5}}}}"""))
+
+        manga.setInLibrary(5, isInLibrary = true)
+
+        assertContains(sentBody(), """"variables":{"id":5,"inLibrary":true}""")
     }
 }

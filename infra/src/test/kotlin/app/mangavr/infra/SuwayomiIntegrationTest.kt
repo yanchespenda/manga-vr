@@ -25,17 +25,22 @@ class SuwayomiIntegrationTest {
         val server = suwayomi.open(connected.server)
 
         val categories = server.categories()
-        val libraries = categories.associateWith { server.library(it, offset = 0, limit = 5) }
-        println("${connected.info}: " + libraries.map { (category, page) -> "#${category.id}=${page.totalCount}" })
-        val (category, firstPage) = libraries.entries.first { it.value.totalCount > 5 }
-        val nextPage = server.library(category, offset = 5, limit = 5)
-        assertTrue(firstPage.items.none { it in nextPage.items })
+        val libraries = categories.associateWith { server.library(it) }
+        println("${connected.info}: " + libraries.map { (category, all) -> "#${category.id}=${all.size}" })
+        println(categories.map { it.options }.distinct())
 
-        val manga = firstPage.items.first()
+        val manga = libraries.values.first { it.isNotEmpty() }.first().summary
         assertEquals(manga.title, server.manga(manga.id).title)
         assertTrue(server.search(manga.title.uppercase(), offset = 0, limit = 50).items.any { it.id == manga.id })
         assertTrue(server.chapters(manga.id).isNotEmpty())
         assertTrue(server.recentlyRead().all { it.unreadCount > 0 })
+        println("updates=${server.updates(0, 5).totalCount} history=${server.history(0, 5).totalCount}")
+        println("updating=${server.isUpdatingLibrary()} sources=${server.sources().size}")
+        assertTrue(server.sources().all { server.thumbnail(it.iconPath).isNotEmpty() })
+        server.sources().forEach { source ->
+            val filters = server.sourceFilters(source)
+            println("${source.name} ${source.language}: ${filters.filters.size} filters, saved ${filters.saved}")
+        }
         assertTrue(server.thumbnail(manga.thumbnailPath!!).isNotEmpty())
     }
 }

@@ -28,6 +28,7 @@ okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 spatial-sdk = { module = "com.meta.spatial:meta-spatial-sdk", version.ref = "spatial-sdk" }
 spatial-sdk-compose = { module = "com.meta.spatial:meta-spatial-sdk-compose", version.ref = "spatial-sdk" }
 spatial-sdk-toolkit = { module = "com.meta.spatial:meta-spatial-sdk-toolkit", version.ref = "spatial-sdk" }
+spatial-sdk-uiset = { module = "com.meta.spatial:meta-spatial-sdk-uiset", version.ref = "spatial-sdk" }
 spatial-sdk-vr = { module = "com.meta.spatial:meta-spatial-sdk-vr", version.ref = "spatial-sdk" }
 
 # Gradle plugins, as dependencies of build-logic

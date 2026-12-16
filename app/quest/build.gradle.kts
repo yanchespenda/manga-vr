@@ -11,6 +11,12 @@ android {
         // The Spatial SDK ships arm64 only.
         ndk { abiFilters += "arm64-v8a" }
     }
+    buildTypes {
+        release {
+            // Only for sideloading: Compose is much slower in a debug build, and one key lets either replace the other.
+            signingConfig = signingConfigs["debug"]
+        }
+    }
 }
 
 dependencies {
