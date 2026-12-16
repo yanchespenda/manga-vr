@@ -49,6 +49,10 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+          # Raising the version of the app should not download every library again.
+          cache-dependency-path: |
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
 
       - run: ./gradlew check :app:quest:assembleRelease
         env:
